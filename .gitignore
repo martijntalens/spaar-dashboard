@@ -1,0 +1,10 @@
+# Back-ups met saldi horen niet in de repository
+spaar-dashboard-backup-*.json
+.claude/
+.DS_Store
+Thumbs.db
+
+# Privé: beginstand met saldi en e-mailadressen
+supabase/beginstand.sql
+data/
+dev/

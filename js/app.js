@@ -1,0 +1,1665 @@
+/* ==========================================================================
+   Spaar-dashboard
+   Statische app (geen build-stap). Alle wijzigingen zijn gebeurtenissen in
+   een logboek; de stand wordt daaruit berekend.
+   - Met js/config.js ingevuld: logboek gedeeld via Supabase (realtime, met
+     inloggen per e-mailcode), lokaal gecachet voor offline gebruik.
+   - Zonder config: logboek alleen in deze browser (localStorage).
+   ========================================================================== */
+(() => {
+  'use strict';
+
+  const CFG = window.SPAAR_CONFIG || {};
+  const SYNC = !!(CFG.supabaseUrl && CFG.supabaseKey);
+  const NS = 'spaar-dashboard:v2' + (CFG.cacheNamespace ? ':' + CFG.cacheNamespace : '');
+  const K = { events: `${NS}:events`, outbox: `${NS}:outbox`, who: `${NS}:who`, members: `${NS}:members`, dismissed: `${NS}:dismissed` };
+
+  /* ---------- helpers ---------- */
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+  const fmt0 = new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
+  const fmt2 = new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const eur = (v) => { v = r2(v); return Number.isInteger(v) ? fmt0.format(v) : fmt2.format(v); };
+  const signed = (v) => (v > 0 ? '+ ' : v < 0 ? '− ' : '') + eur(Math.abs(v));
+  const pct = (v) => `${Math.round(v + 1e-9)}%`;
+  const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
+  const sum = (arr, f = (x) => x) => r2(arr.reduce((a, x) => a + (Number(f(x)) || 0), 0));
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const clone = (o) => JSON.parse(JSON.stringify(o ?? null));
+
+  const MONTHS = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
+  const MONTHS_SHORT = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
+  const DAYS = ['zondag', 'maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag'];
+
+  /** Bedrag uit Nederlandse invoer: "1.200", "1200,50", "€ 75" */
+  function parseAmount(str) {
+    if (typeof str === 'number') return r2(str);
+    let s = String(str || '').replace(/[€\s]/g, '');
+    if (!s) return 0;
+    if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+    else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+    const n = parseFloat(s);
+    return Number.isFinite(n) ? r2(n) : 0;
+  }
+
+  /* ---------- datum (?datum=JJJJ-MM-DD simuleert een datum; alleen zonder sync) ---------- */
+  const params = new URLSearchParams(location.search);
+  const SIM = (!SYNC || CFG.allowDateSim === true) && /^\d{4}-\d{2}-\d{2}$/.test(params.get('datum') || '');
+  function today() {
+    if (SIM) return parseISO(params.get('datum'));
+    const n = new Date();
+    return new Date(n.getFullYear(), n.getMonth(), n.getDate(), 12);
+  }
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  function parseISO(s) { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d, 12); }
+  const fmtDate = (s, year = false) => { const d = typeof s === 'string' ? parseISO(s) : s; return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}${year ? ' ' + d.getFullYear() : ''}`; };
+  const fmtMonth = (d) => `${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+  const dayDiff = (a, b) => Math.round((b - a) / 86400000);
+  const monthKey = (y, m) => `${y}-${String(m + 1).padStart(2, '0')}`;
+
+  /* ---------- lege sjabloon-stand (bevat bewust geen persoonlijke gegevens) ---------- */
+  function lastPassedCreditMonth(day) {
+    const t = today();
+    let y = t.getFullYear(), m = t.getMonth();
+    if (t.getDate() < Math.min(day, new Date(y, m + 1, 0).getDate())) { m--; if (m < 0) { m = 11; y--; } }
+    return monthKey(y, m);
+  }
+  function templateState() {
+    return {
+      version: 2,
+      createdAt: iso(today()),
+      settings: { monthlyAmount: 500, creditDay: 25, minInvest: 0, people: ['Persoon 1', 'Persoon 2'], good: 90, warn: 50 },
+      unallocated: 0,
+      lastCreditMonth: lastPassedCreditMonth(25),
+      accounts: [
+        { id: 'belegging', name: 'Beleggingsrekening', emoji: '📈', kind: 'invest', balance: 0, target: 10000, targetType: 'goal', monthly: 0, priority: 0, slot: 1, note: '' },
+        { id: 'spaar', name: 'Spaarrekening (vrij)', emoji: '🏦', kind: 'savings', balance: 0, target: null, targetType: 'none', monthly: 0, priority: 99, slot: 7, note: '' },
+      ],
+      pending: [],
+      todos: [],
+      rules: [],
+      log: [{ id: 'start', ts: new Date().toISOString(), date: iso(today()), who: 'Samen', type: 'start', title: 'Beginstand', note: '', deltas: {}, unalloc: 0 }],
+    };
+  }
+  function normalize(s) {
+    const t = templateState();
+    s = { ...t, ...(s || {}), settings: { ...t.settings, ...((s && s.settings) || {}) } };
+    for (const k of ['accounts', 'pending', 'todos', 'rules', 'log']) if (!Array.isArray(s[k])) s[k] = t[k];
+    delete s.snapshots; delete s.who;
+    if (!s.accounts.some((a) => a.kind === 'invest')) s.accounts.unshift(t.accounts[0]);
+    if (!s.lastCreditMonth) s.lastCreditMonth = lastPassedCreditMonth(s.settings.creditDay);
+    return s;
+  }
+
+  /* ==========================================================================
+     Logboek: elke wijziging is een gebeurtenis; de stand = alle gebeurtenissen
+     op volgorde toegepast. Alleen toevoegen, nooit wijzigen of verwijderen.
+     ========================================================================== */
+  let events = [];          // { id, type, payload, seq, created_at, created_by }
+  let outbox = [];          // ids die nog naar de server moeten
+  let state = normalize(templateState());
+  let hasData = false;      // is er een beginstand (reset) in het logboek?
+  let lastResetId = 'none';
+
+  const byOrder = (a, b) => (a.seq ?? Infinity) - (b.seq ?? Infinity) || String(a.created_at).localeCompare(String(b.created_at));
+
+  function applyEntry(s, e, sign) {
+    for (const [id, v] of Object.entries(e.deltas || {})) {
+      const a = s.accounts.find((x) => x.id === id);
+      if (a) a.balance = r2(a.balance + sign * v);
+    }
+    s.unallocated = r2(s.unallocated + sign * (e.unalloc || 0));
+  }
+
+  function reduce(s, ev) {
+    const p = clone(ev.payload || {});
+    switch (ev.type) {
+      case 'reset':
+        return normalize(p.state);
+      case 'booking': {
+        const e = p.entry;
+        if (!e || s.log.some((x) => x.id === e.id)) return s;
+        applyEntry(s, e, 1);
+        s.log.unshift(e);
+        if (e.pendingRestore) s.pending = s.pending.filter((x) => x.id !== e.pendingRestore.id);
+        if (e.type === 'credit' && e.month && (!s.lastCreditMonth || e.month > s.lastCreditMonth)) s.lastCreditMonth = e.month;
+        return s;
+      }
+      case 'undo': {
+        const e = s.log.find((x) => x.id === p.id);
+        if (!e || e.undone || e.type === 'start') return s;
+        applyEntry(s, e, -1);
+        e.undone = true;
+        e.undoneBy = p.who || '';
+        if (e.pendingRestore && !s.pending.some((x) => x.id === e.pendingRestore.id)) s.pending.push(e.pendingRestore);
+        return s;
+      }
+      case 'pending.add': if (p.item) s.pending.push(p.item); return s;
+      case 'pending.remove': s.pending = s.pending.filter((x) => x.id !== p.id); return s;
+      case 'todo.add': if (p.item) s.todos.push(p.item); return s;
+      case 'todo.set': { const t = s.todos.find((x) => x.id === p.id); if (t) t.done = !!p.done; return s; }
+      case 'todo.remove': s.todos = s.todos.filter((x) => x.id !== p.id); return s;
+      case 'config': {
+        if (p.settings) s.settings = { ...s.settings, ...p.settings };
+        if (Array.isArray(p.rules)) s.rules = p.rules;
+        for (const m of p.accounts || []) {
+          const a = s.accounts.find((x) => x.id === m.id);
+          if (!a) continue;
+          const { id, balance, kind, slot, ...meta } = m; // saldo en soort nooit via config
+          Object.assign(a, meta);
+        }
+        return s;
+      }
+      case 'account.add':
+        if (p.account && !s.accounts.some((a) => a.id === p.account.id)) s.accounts.push({ ...p.account, balance: 0 });
+        return s;
+      case 'account.remove': {
+        const a = s.accounts.find((x) => x.id === p.id);
+        if (a && a.kind === 'pot' && !a.balance) {
+          s.accounts = s.accounts.filter((x) => x.id !== p.id);
+          s.pending = s.pending.filter((x) => x.from !== p.id && x.to !== p.id);
+        }
+        return s;
+      }
+      default:
+        return s;
+    }
+  }
+
+  function rebuild() {
+    events.sort(byOrder);
+    let s = normalize(templateState());
+    hasData = false;
+    lastResetId = 'none';
+    for (const ev of events) {
+      if (ev.type === 'reset') { hasData = true; lastResetId = ev.id; }
+      s = reduce(s, ev);
+    }
+    state = s;
+  }
+
+  function persistLocal() {
+    try {
+      localStorage.setItem(K.events, JSON.stringify(events));
+      localStorage.setItem(K.outbox, JSON.stringify(outbox));
+    } catch (e) { console.warn('Lokaal opslaan mislukt', e); }
+  }
+  function loadLocal() {
+    try {
+      events = JSON.parse(localStorage.getItem(K.events) || '[]');
+      outbox = JSON.parse(localStorage.getItem(K.outbox) || '[]');
+    } catch { events = []; outbox = []; }
+  }
+
+  /** Nieuwe gebeurtenis: direct lokaal toepassen, daarna (bij sync) naar de server */
+  function dispatch(type, payload, id = uid()) {
+    if (events.some((e) => e.id === id)) return null;
+    const ev = { id, type, payload: clone(payload), seq: null, created_at: new Date().toISOString(), created_by: me.email };
+    events.push(ev);
+    if (SYNC) outbox.push(id);
+    rebuild();
+    persistLocal();
+    flush();
+    return ev;
+  }
+
+  /* ---------- wie ---------- */
+  const me = { email: null, name: null };
+  let members = [];
+  let localWho = localStorage.getItem(K.who) || '';
+  const people = () => (SYNC && members.length ? members.map((m) => m.name || m.email) : state.settings.people);
+  const currentName = () => (SYNC ? me.name || 'Onbekend' : people().includes(localWho) ? localWho : people()[0]);
+  const nameOf = (email) => members.find((m) => m.email.toLowerCase() === String(email || '').toLowerCase())?.name || email || 'Iemand';
+
+  /* ---------- domein ---------- */
+  const acc = (id) => state.accounts.find((a) => a.id === id);
+  const investAcc = () => state.accounts.find((a) => a.kind === 'invest');
+  const pots = () => state.accounts.filter((a) => a.kind === 'pot').sort((a, b) => a.priority - b.priority);
+  const ordered = () => [
+    ...state.accounts.filter((a) => a.kind === 'invest'),
+    ...pots(),
+    ...state.accounts.filter((a) => a.kind === 'savings'),
+  ];
+  const color = (a) => (a && a.slot >= 1 && a.slot <= 8 ? `var(--series-${a.slot})` : 'var(--series-other)');
+  const hasTarget = (a) => a.targetType !== 'none' && Number(a.target) > 0;
+
+  function totals() {
+    const inv = sum(state.accounts.filter((a) => a.kind === 'invest'), (a) => a.balance);
+    const potSum = sum(pots(), (a) => a.balance);
+    const sav = sum(state.accounts.filter((a) => a.kind === 'savings'), (a) => a.balance);
+    return { inv, pots: potSum, sav, un: state.unallocated, all: r2(inv + potSum + sav + state.unallocated) };
+  }
+
+  /** Effect van geplande overboekingen op een rekening (fictieve stand) */
+  const pendingFor = (id) => sum(state.pending, (p) => (p.to === id ? p.amount : 0) - (p.from === id ? p.amount : 0));
+
+  function creditDate(y, m) {
+    const dim = new Date(y, m + 1, 0).getDate();
+    return new Date(y, m, Math.min(state.settings.creditDay, dim), 12);
+  }
+  function nextCreditDate() {
+    const t = today();
+    const d = creditDate(t.getFullYear(), t.getMonth());
+    return d > t ? d : creditDate(t.getFullYear(), t.getMonth() + 1);
+  }
+  function periodStart() {
+    const t = today();
+    const d = creditDate(t.getFullYear(), t.getMonth());
+    return d <= t ? d : creditDate(t.getFullYear(), t.getMonth() - 1);
+  }
+  /** Inleg op een rekening sinds de laatste maandinleg (alleen stortingen, geen waardeverandering) */
+  function addedThisPeriod(id) {
+    const from = iso(periodStart());
+    return sum(state.log.filter((e) => !e.undone && e.date >= from && e.type !== 'correct'), (e) => Math.max(0, e.deltas?.[id] || 0));
+  }
+
+  function status(a) {
+    const s = state.settings;
+    if (!hasTarget(a)) return { key: 'neutral', icon: '∞', label: a.kind === 'savings' ? 'Vrije buffer' : 'Geen dak', p: null };
+    const p = (a.balance / a.target) * 100;
+    if (a.targetType === 'min') {
+      if (p >= 100) return { key: 'good', icon: '✓', label: 'Minimum gehaald', p };
+      if (p >= s.warn) return { key: 'warning', icon: '!', label: 'Onder minimum', p };
+      return { key: 'critical', icon: '✕', label: 'Ver onder minimum', p };
+    }
+    if (a.targetType === 'goal') {
+      if (p >= 100) return { key: 'good', icon: '✓', label: 'Doel bereikt', p };
+      if (p >= s.good) return { key: 'good', icon: '✓', label: 'Bijna bereikt', p };
+      if (p >= s.warn) return { key: 'warning', icon: '!', label: 'Onderweg', p };
+      return { key: 'critical', icon: '✕', label: 'Nog ver weg', p };
+    }
+    if (a.targetType === 'max') {
+      if (p >= 100) return { key: 'good', icon: '✓', label: 'Maximum bereikt', p };
+      if (p >= s.good) return { key: 'good', icon: '✓', label: 'Bijna op maximum', p };
+      if (p >= s.warn) return { key: 'warning', icon: '!', label: 'Halverwege', p };
+      return { key: 'critical', icon: '✕', label: 'In opbouw', p };
+    }
+    // cap
+    if (p >= 100) return { key: 'good', icon: '✓', label: 'Vol', p };
+    if (p >= s.good) return { key: 'good', icon: '✓', label: 'Bijna vol', p };
+    if (p >= s.warn) return { key: 'warning', icon: '!', label: 'Aanvullen', p };
+    return { key: 'critical', icon: '✕', label: 'Achter', p };
+  }
+  const pill = (st) => `<span class="pill ${st.key}"><span class="ico" aria-hidden="true">${st.icon}</span>${esc(st.label)}</span>`;
+  const targetLabel = (a) => ({
+    goal: `Doel ${eur(a.target)}`, cap: `Dak ${eur(a.target)}`, min: `Minimaal ${eur(a.target)}`, max: `Maximaal ${eur(a.target)}`,
+  }[a.targetType] || (a.kind === 'savings' ? 'Vrij beschikbaar' : 'Zonder doelbedrag'));
+
+  /* ---------- boekingen ---------- */
+  function record(e, id) {
+    e.id = id || uid();
+    e.ts = new Date().toISOString();
+    e.date = e.date || iso(today());
+    e.who = e.who || currentName();
+    e.deltas = e.deltas || {};
+    e.unalloc = r2(e.unalloc || 0);
+    return dispatch('booking', { entry: e }, e.id) ? e : null;
+  }
+  function undo(id) {
+    const e = state.log.find((x) => x.id === id);
+    if (!e || e.undone || e.type === 'start') return;
+    dispatch('undo', { id, who: currentName() });
+    render();
+    toast('Boeking teruggedraaid');
+  }
+
+  /** Elke maand op de ingestelde dag: maandbedrag erbij in "te verdelen".
+      Id per maand → kan maar één keer geboekt worden, ook als beide apparaten het tegelijk doen. */
+  let freshCredits = [];
+  function processCredits() {
+    if (!hasData || !state.lastCreditMonth) return;
+    let [y, m] = state.lastCreditMonth.split('-').map(Number);
+    m -= 1;
+    const t = today();
+    for (let i = 0; i < 60; i++) {
+      m++;
+      if (m > 11) { m = 0; y++; }
+      const d = creditDate(y, m);
+      if (d > t) break;
+      const month = monthKey(y, m);
+      const e = record({
+        type: 'credit', month, date: iso(d), who: 'Automatisch', title: `Maandinleg ${MONTHS[m]}`,
+        note: `Op de spaarrekening binnengekomen (${state.settings.creditDay}e van de maand).`, unalloc: state.settings.monthlyAmount,
+      }, `credit-${month}-${lastResetId}`);
+      if (e) freshCredits.push(e);
+    }
+  }
+
+  /* ==========================================================================
+     Synchronisatie (Supabase)
+     ========================================================================== */
+  let sb = null;
+  let syncState = SYNC ? 'busy' : 'local';
+  let flushing = false;
+  let channel = null;
+
+  function setSync(s) { syncState = s; renderSyncPill(); }
+
+  async function flush() {
+    if (!SYNC || !sb || !me.email || flushing) { renderSyncPill(); return; }
+    if (!outbox.length) { renderSyncPill(); return; }
+    flushing = true;
+    setSync('busy');
+    try {
+      while (outbox.length) {
+        const id = outbox[0];
+        const ev = events.find((e) => e.id === id);
+        if (ev) {
+          const { error } = await sb.from('events').upsert({ id: ev.id, type: ev.type, payload: ev.payload }, { onConflict: 'id', ignoreDuplicates: true });
+          if (error) throw error;
+        }
+        outbox.shift();
+        persistLocal();
+      }
+      setSync('ok');
+    } catch (e) {
+      console.warn('Synchroniseren mislukt', e);
+      setSync('offline');
+    } finally {
+      flushing = false;
+    }
+  }
+
+  async function pull() {
+    const all = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await sb.from('events').select('id,type,payload,seq,created_at,created_by').order('seq').range(from, from + 999);
+      if (error) throw error;
+      all.push(...data);
+      if (data.length < 1000) break;
+    }
+    const waiting = events.filter((e) => outbox.includes(e.id) && !all.some((x) => x.id === e.id));
+    events = [...all, ...waiting];
+    outbox = outbox.filter((id) => !all.some((x) => x.id === id));
+    rebuild();
+    persistLocal();
+  }
+
+  function describe(ev) {
+    const p = ev.payload || {};
+    switch (ev.type) {
+      case 'booking': {
+        const e = p.entry || {};
+        const amt = sum(Object.values(e.deltas || {}).filter((v) => v > 0)) || Math.abs(e.unalloc || 0);
+        return `${e.title}${amt ? ` (${eur(amt)})` : ''}`;
+      }
+      case 'undo': return 'heeft een boeking teruggedraaid';
+      case 'reset': return 'heeft de stand vervangen';
+      case 'config': return 'heeft instellingen gewijzigd';
+      default: return ev.type.startsWith('todo') ? 'heeft actiepunten bijgewerkt' : ev.type.startsWith('pending') ? 'heeft een planning bijgewerkt' : 'heeft iets gewijzigd';
+    }
+  }
+
+  function onRemote(row) {
+    const ex = events.find((e) => e.id === row.id);
+    if (ex) { Object.assign(ex, row); outbox = outbox.filter((id) => id !== row.id); rebuild(); persistLocal(); renderSyncPill(); return; }
+    events.push(row);
+    rebuild();
+    persistLocal();
+    render();
+    if ($('#dlg-distribute').open) updateDist(false);
+    const mine = String(row.created_by || '').toLowerCase() === me.email;
+    const isCredit = row.type === 'booking' && row.payload?.entry?.type === 'credit';
+    if (isCredit && !freshCredits.some((e) => e.id === row.id)) { freshCredits.push(row.payload.entry); renderBanner(); }
+    if (!mine && !isCredit) toast(`${nameOf(row.created_by)}: ${describe(row)}`);
+  }
+
+  function subscribe() {
+    if (channel) sb.removeChannel(channel);
+    channel = sb.channel('events-feed')
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'events' }, (msg) => onRemote(msg.new))
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') catchUp();
+        else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') setSync('offline');
+      });
+  }
+
+  async function catchUp() {
+    if (!SYNC || !sb || !me.email) { processCredits(); render(); return; }
+    try {
+      await flush();
+      await pull();
+      setSync(outbox.length ? 'offline' : 'ok');
+    } catch (e) { setSync('offline'); }
+    processCredits();
+    render();
+  }
+
+  async function startSync() {
+    if (!window.supabase) { showLogin('De synchronisatie-bibliotheek kon niet laden. Controleer je internetverbinding.'); return; }
+    sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+    sb.auth.onAuthStateChange((evt, session) => {
+      if (evt === 'SIGNED_OUT') { me.email = null; showLogin(); }
+      else if (evt === 'SIGNED_IN' && session && !me.email) setTimeout(() => afterLogin(session), 0);
+    });
+    const { data } = await sb.auth.getSession();
+    if (data.session) await afterLogin(data.session);
+    else showLogin();
+  }
+
+  async function afterLogin(session) {
+    if (me.email) return;
+    me.email = String(session.user.email || '').toLowerCase();
+    hideLogin();
+    setSync('busy');
+    try {
+      const { data, error } = await sb.from('members').select('email,name');
+      if (error) throw error;
+      members = data || [];
+      localStorage.setItem(K.members, JSON.stringify(members));
+    } catch (e) {
+      members = JSON.parse(localStorage.getItem(K.members) || '[]');
+    }
+    const m = members.find((x) => x.email.toLowerCase() === me.email);
+    if (!m && members.length === 0 && !navigator.onLine) { me.name = me.email; }
+    else if (!m) {
+      const mail = me.email;
+      me.email = null;
+      await sb.auth.signOut();
+      showLogin(`${mail} heeft geen toegang tot dit dashboard.`);
+      return;
+    } else me.name = m.name || me.email;
+    render();
+    subscribe();
+    await catchUp();
+  }
+
+  async function logout() {
+    if (!sb) return;
+    if (outbox.length && !confirm(`Er ${outbox.length === 1 ? 'staat nog 1 wijziging' : `staan nog ${outbox.length} wijzigingen`} klaar die niet zijn verstuurd. Toch uitloggen?`)) return;
+    if (channel) sb.removeChannel(channel);
+    await sb.auth.signOut();
+    events = []; outbox = []; members = [];
+    [K.events, K.outbox, K.members].forEach((k) => localStorage.removeItem(k));
+    rebuild();
+    $$('dialog[open]').forEach((d) => d.close());
+  }
+
+  /* ---------- inlogscherm ---------- */
+  let loginEmail = '';
+  function showLogin(msg = '') {
+    const el = $('#login');
+    el.hidden = false;
+    document.body.classList.add('locked');
+    $('.wrap').inert = true;
+    el.innerHTML = `
+      <div class="login-card">
+        <div class="brand-logo" aria-hidden="true">🐷</div>
+        <h1>Ons spaar-dashboard</h1>
+        ${msg ? `<p class="hint err">${esc(msg)}</p>` : '<p class="hint">Log in met je e-mailadres. Je krijgt een code van 6 cijfers per mail.</p>'}
+        <form id="login-email">
+          <label class="lbl" for="login-email-input">E-mailadres</label>
+          <input class="input" id="login-email-input" type="email" autocomplete="email" required value="${esc(loginEmail)}">
+          <button class="btn btn-primary btn-lg" type="submit">Stuur inlogcode</button>
+        </form>
+        <form id="login-code" hidden>
+          <label class="lbl" for="login-code-input">Code uit de mail</label>
+          <input class="input code" id="login-code-input" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" required>
+          <button class="btn btn-primary btn-lg" type="submit">Inloggen</button>
+          <button class="btn btn-ghost btn-sm" type="button" id="login-back">Ander e-mailadres</button>
+        </form>
+        <p class="hint" id="login-msg" aria-live="polite"></p>
+      </div>`;
+    const msgEl = $('#login-msg');
+    $('#login-email').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      loginEmail = $('#login-email-input').value.trim().toLowerCase();
+      const btn = $('#login-email button');
+      btn.disabled = true; msgEl.textContent = 'Bezig…';
+      const { error } = await sb.auth.signInWithOtp({ email: loginEmail, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
+      btn.disabled = false;
+      if (error) {
+        msgEl.textContent = /signup|not allowed|not found/i.test(error.message) ? 'Dit e-mailadres heeft geen toegang.' : `Versturen mislukt: ${error.message}`;
+        return;
+      }
+      $('#login-email').hidden = true;
+      $('#login-code').hidden = false;
+      msgEl.textContent = `Code verstuurd naar ${loginEmail}. Kijk ook in je spam.`;
+      $('#login-code-input').focus();
+    });
+    $('#login-code').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const btn = $('#login-code button[type="submit"]');
+      btn.disabled = true; msgEl.textContent = 'Controleren…';
+      const { data, error } = await sb.auth.verifyOtp({ email: loginEmail, token: $('#login-code-input').value.trim(), type: 'email' });
+      btn.disabled = false;
+      if (error) { msgEl.textContent = 'Deze code klopt niet of is verlopen.'; return; }
+      if (data.session) afterLogin(data.session);
+    });
+    $('#login-back').addEventListener('click', () => { $('#login-code').hidden = true; $('#login-email').hidden = false; msgEl.textContent = ''; });
+  }
+  function hideLogin() {
+    $('#login').hidden = true;
+    document.body.classList.remove('locked');
+    $('.wrap').inert = false;
+  }
+
+  /** Voorstel volgens de afspraken: minimum belegging → potjes op prioriteit → rest belegging */
+  function suggest(avail) {
+    const d = {};
+    const give = (id, amt) => {
+      amt = r2(Math.max(0, Math.min(avail, amt)));
+      if (amt <= 0) return;
+      d[id] = r2((d[id] || 0) + amt);
+      avail = r2(avail - amt);
+    };
+    const inv = investAcc();
+    give(inv.id, state.settings.minInvest - addedThisPeriod(inv.id));
+    for (const p of pots()) {
+      const already = addedThisPeriod(p.id);
+      if (hasTarget(p)) {
+        const need = Math.max(0, p.target - p.balance);
+        give(p.id, p.monthly > 0 ? Math.min(need, Math.max(0, p.monthly - already)) : need);
+      } else if (p.monthly > 0) {
+        give(p.id, p.monthly - already);
+      }
+    }
+    give(inv.id, avail);
+    return d;
+  }
+
+  /* ==========================================================================
+     Rendering
+     ========================================================================== */
+  function render() {
+    renderHeader();
+    renderBanner();
+    renderInbox();
+    renderStats();
+    renderInvest();
+    renderStatusLegend();
+    renderPots();
+    renderAlloc();
+    renderTrend();
+    renderPending();
+    renderTodos();
+    renderRules();
+    renderHistory();
+    renderMobileBar();
+  }
+
+  function renderHeader() {
+    const t = today();
+    const sim = SIM ? ' · <b>gesimuleerde datum</b>' : '';
+    $('#today').innerHTML = `${DAYS[t.getDay()]} ${t.getDate()} ${MONTHS[t.getMonth()]} ${t.getFullYear()}${sim}`;
+    const whoEl = $('#who');
+    if (SYNC) {
+      whoEl.classList.add('is-sync');
+      whoEl.innerHTML = `<span class="me" title="${esc(me.email || '')}">👤 ${esc(me.name || '—')}</span><span id="sync"></span>`;
+    } else {
+      const cur = currentName();
+      whoEl.innerHTML = people().map((p) =>
+        `<button type="button" data-action="set-who" data-who="${esc(p)}" aria-pressed="${cur === p}">${esc(p)}</button>`).join('');
+    }
+    renderSyncPill();
+    const foot = $('#foot');
+    if (foot) foot.innerHTML = SYNC
+      ? 'Gedeeld via Supabase (EU): wijzigingen zijn direct zichtbaar op al jullie apparaten. Op dit apparaat staat een kopie voor offline gebruik.'
+      : 'Gegevens worden alleen in deze browser bewaard. Gebruik <b>Instellingen → Back-up</b> om de stand te exporteren of op een ander apparaat te importeren.';
+  }
+
+  function renderSyncPill() {
+    const el = $('#sync');
+    if (!el) return;
+    const n = outbox.length;
+    const map = {
+      ok: ['ok', 'Gesynchroniseerd'],
+      busy: ['busy', 'Bijwerken…'],
+      offline: ['off', n ? `Offline · ${n} wacht${n === 1 ? '' : 'en'}` : 'Offline'],
+      local: ['off', 'Alleen dit apparaat'],
+    };
+    const [cls, label] = map[syncState] || map.ok;
+    el.className = `sync-pill ${cls}`;
+    el.innerHTML = `<span class="d" aria-hidden="true"></span>${esc(label)}`;
+  }
+
+  function renderBanner() {
+    const out = [];
+    if (SYNC && me.email && !hasData && syncState === 'ok') {
+      out.push(`<div class="banner"><span style="font-size:22px">🗂️</span><div class="grow"><b>De database is nog leeg.</b> Voer het beginstand-script uit in Supabase, importeer een back-up, of begin met een lege stand.</div>
+        <label class="btn btn-sm" for="file-import">Back-up importeren</label>
+        <button class="btn btn-primary btn-sm" data-action="init-empty">Lege stand</button></div>`);
+    }
+    const since = iso(periodStart());
+    const recent = state.log.filter((e) => e.type === 'credit' && !e.undone && e.date >= since);
+    const dismissed = localStorage.getItem(K.dismissed) || '';
+    if (recent.length && state.unallocated > 0 && !recent.some((e) => e.id === dismissed)) {
+      const tot = sum(recent, (e) => e.unalloc);
+      const when = recent.map((e) => fmtDate(e.date)).join(', ');
+      out.push(`<div class="banner"><span style="font-size:22px">🎉</span><div class="grow"><b>${eur(tot)} is binnengekomen</b> (${esc(when)}). Tijd om samen te verdelen!</div>
+        <button class="btn btn-primary btn-sm" data-action="open-distribute">Nu verdelen</button>
+        <button class="btn btn-ghost btn-sm" data-action="dismiss-banner" aria-label="Sluiten">✕</button></div>`);
+    }
+    const t = iso(today());
+    for (const p of state.pending.filter((p) => p.date && p.date <= t)) {
+      out.push(`<div class="banner"><span style="font-size:20px">⏰</span><div class="grow"><b>${esc(p.label)}</b> (${eur(p.amount)}) stond gepland voor ${fmtDate(p.date)}. Is het geld binnen?</div>
+        <button class="btn btn-primary btn-sm" data-action="exec-pending" data-id="${p.id}">Ja, afronden</button></div>`);
+    }
+    $('#banner').innerHTML = out.join('');
+  }
+
+  function renderInbox() {
+    const u = state.unallocated;
+    const next = nextCreditDate();
+    const el = $('#inbox');
+    el.classList.toggle('is-empty', u <= 0);
+    el.innerHTML = `
+      <div class="coin" aria-hidden="true"></div>
+      <div class="label">Te verdelen</div>
+      <div class="big num">${eur(u)}</div>
+      <div class="meta">${u > 0
+        ? '<span class="pulse" aria-hidden="true"></span>Staat op de spaarrekening, klaar om te verdelen over potjes en belegging.'
+        : `Alles is verdeeld 🎉 Op ${next.getDate()} ${MONTHS[next.getMonth()]} komt er weer ${eur(state.settings.monthlyAmount)} bij.`}</div>
+      <div class="actions">
+        <button class="btn btn-primary btn-lg" data-action="open-distribute" ${u > 0 ? '' : 'disabled'}>Verdelen →</button>
+        <button class="btn" data-action="open-extra">+ Extra binnengekomen</button>
+      </div>`;
+  }
+
+  function renderStats() {
+    const t = totals();
+    const inv = investAcc();
+    const fict = r2(t.all + sum(state.pending, (p) => (p.from ? 0 : p.amount)));
+    $('#stat-total').innerHTML = `
+      <div class="label">Totaal gespaard &amp; belegd</div>
+      <div class="big num">${eur(t.all)}</div>
+      <div class="meta" style="margin-bottom:8px">Fictief na geplande overboekingen: <b class="num">${eur(fict)}</b></div>
+      <div class="row"><span>Beleggingsrekening</span><span class="num">${eur(t.inv)}</span></div>
+      <div class="row"><span>Spaarpotjes</span><span class="num">${eur(t.pots)}</span></div>
+      <div class="row"><span>Spaarrekening (vrij)</span><span class="num">${eur(t.sav)}</span></div>
+      <div class="row"><span>Te verdelen</span><span class="num">${eur(t.un)}</span></div>`;
+
+    const next = nextCreditDate();
+    const days = dayDiff(today(), next);
+    const min = state.settings.minInvest;
+    const done = addedThisPeriod(inv.id);
+    $('#stat-next').innerHTML = `
+      <div class="label">Volgende maandinleg</div>
+      <div class="countdown"><span class="days num">${days}</span><span>${days === 1 ? 'dag' : 'dagen'}</span></div>
+      <div class="meta" style="margin-bottom:8px">${DAYS[next.getDay()]} ${next.getDate()} ${MONTHS[next.getMonth()]} · <b class="num">${eur(state.settings.monthlyAmount)}</b></div>
+      <div class="row"><span>Minimaal naar belegging</span><span class="num">${eur(min)} <span style="color:var(--text-muted)">(${eur(min / 2)} p.p.)</span></span></div>
+      <div class="row"><span>Deze periode al belegd</span><span class="num">${eur(done)} ${done >= min ? '✓' : ''}</span></div>
+      <div class="row"><span>Vrij na minimum</span><span class="num">${eur(Math.max(0, state.settings.monthlyAmount - min))}</span></div>`;
+  }
+
+  function monthsToGoal(need, perMonth) {
+    if (need <= 0) return { text: 'Bereikt 🎉', months: 0 };
+    if (!(perMonth > 0)) return { text: '—', months: Infinity };
+    const months = Math.ceil(need / perMonth);
+    const d = new Date(nextCreditDate());
+    d.setMonth(d.getMonth() + months - 1);
+    return { text: fmtMonth(d), months };
+  }
+
+  function renderInvest() {
+    const a = investAcc();
+    const st = status(a);
+    const pend = pendingFor(a.id);
+    const fict = r2(a.balance + pend);
+    const p = clamp((a.balance / a.target) * 100, 0, 100);
+    const pf = clamp((fict / a.target) * 100, 0, 100);
+    const need = Math.max(0, a.target - a.balance);
+    const needF = Math.max(0, a.target - fict);
+    const min = state.settings.minInvest;
+    const eta = monthsToGoal(need, min);
+    const etaF = monthsToGoal(needF, min);
+    const done = addedThisPeriod(a.id);
+    const pd = clamp((done / min) * 100, 0, 100);
+    const pdKey = done >= min ? 'good' : done >= min * state.settings.warn / 100 ? 'warning' : 'critical';
+    const pdSt = { key: pdKey, icon: pdKey === 'good' ? '✓' : pdKey === 'warning' ? '!' : '✕', label: done >= min ? 'Minimum gehaald' : `Nog ${eur(min - done)}` };
+
+    $('#invest').innerHTML = `
+      <div class="invest" style="--status-color:var(--${st.key === 'neutral' ? 'accent' : st.key})">
+        <div>
+          <div class="head">
+            <div class="pot" style="--id-color:${color(a)};display:contents"><div class="emoji" style="width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-size:22px;background:color-mix(in srgb, ${color(a)} 16%, var(--surface-1))">${esc(a.emoji)}</div></div>
+            <div style="flex:1"><div style="font-weight:600">${esc(a.name)}</div><div class="kind" style="font-size:12px;color:var(--text-secondary)">${targetLabel(a)}</div></div>
+            ${pill(st)}
+          </div>
+          <div class="amounts"><span class="cur num">${eur(a.balance)}</span><span class="of">van ${eur(a.target)} · <b>${pct((a.balance / a.target) * 100)}</b></span></div>
+          <div class="progress lg" role="img" aria-label="${pct(p)} van het doel bereikt, fictief ${pct(pf)}">
+            <div class="fill" style="width:${p}%"></div>
+            ${pf > p ? `<div class="ghost" style="left:${p}%;width:${pf - p}%"></div>` : ''}
+          </div>
+          <div class="scale num"><span>€ 0</span><span>${eur(a.target * 0.25)}</span><span>${eur(a.target * 0.5)}</span><span>${eur(a.target * 0.75)}</span><span>${eur(a.target)}</span></div>
+          <div class="legend-inline">
+            <span><span class="sw" style="background:var(--status-color)"></span>Actueel ${eur(a.balance)}</span>
+            ${pend ? `<span><span class="sw ghost"></span>Gepland ${signed(pend)} → fictief ${eur(fict)} (${pct((fict / a.target) * 100)})</span>` : ''}
+          </div>
+          <div class="facts">
+            <div class="fact"><div class="k">Nog nodig tot doel</div><div class="v num">${eur(need)}</div></div>
+            <div class="fact"><div class="k">Doel bereikt bij ${eur(min)} p/m</div><div class="v">${eta.text}</div></div>
+            <div class="fact"><div class="k">Incl. geplande overboekingen</div><div class="v">${etaF.text}</div></div>
+          </div>
+          ${a.note ? `<div class="note-line">ℹ️ ${esc(a.note)}</div>` : ''}
+        </div>
+        <aside class="side">
+          <h3>Deze periode (sinds ${fmtDate(periodStart())})</h3>
+          <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px">
+            <span class="num" style="font-size:22px;font-weight:700">${eur(done)}</span>
+            <span style="font-size:13px;color:var(--text-secondary)">min. ${eur(min)}</span>
+          </div>
+          <div class="progress" style="--status-color:var(--${pdKey})"><div class="fill" style="width:${pd}%"></div></div>
+          <div style="margin:8px 0 14px">${pill(pdSt)}</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+            <button class="btn btn-sm" data-action="open-amount" data-id="${a.id}" data-tab="in">＋ Erbij</button>
+            <button class="btn btn-sm" data-action="open-amount" data-id="${a.id}" data-tab="out">− Eraf</button>
+            <button class="btn btn-sm" data-action="open-amount" data-id="${a.id}" data-tab="correct" style="grid-column:1/-1">📊 Waarde bijwerken (koers)</button>
+          </div>
+        </aside>
+      </div>`;
+  }
+
+  function renderStatusLegend() {
+    const s = state.settings;
+    $('#status-legend').innerHTML = [
+      pill({ key: 'good', icon: '✓', label: `Vol / op koers (≥ ${s.good}%)` }),
+      pill({ key: 'warning', icon: '!', label: `Aanvullen (${s.warn}–${s.good}%)` }),
+      pill({ key: 'critical', icon: '✕', label: `Achter (< ${s.warn}%)` }),
+      pill({ key: 'neutral', icon: '∞', label: 'Geen dak' }),
+    ].join('');
+  }
+
+  function potCard(a, idx) {
+    const st = status(a);
+    const added = addedThisPeriod(a.id);
+    const pend = pendingFor(a.id);
+    let progress = '';
+    let line = '';
+    if (hasTarget(a)) {
+      const p = clamp(st.p, 0, 100);
+      const pf = clamp(((a.balance + pend) / a.target) * 100, 0, 100);
+      progress = `<div class="progress" style="--status-color:var(--${st.key})" role="img" aria-label="${pct(st.p)} van ${esc(targetLabel(a))}">
+        <div class="fill" style="width:${p}%"></div>${pf > p ? `<div class="ghost" style="left:${p}%;width:${pf - p}%"></div>` : ''}</div>`;
+      const diff = r2(a.target - a.balance);
+      const right = diff > 0
+        ? `nog ${eur(diff)}${a.targetType === 'min' ? ' tot minimum' : ' tot ' + ({ cap: 'dak', max: 'max' }[a.targetType] || 'doel')}`
+        : diff < 0 && (a.targetType === 'cap' || a.targetType === 'max') ? `${eur(-diff)} boven ${a.targetType === 'cap' ? 'dak' : 'max'}` : `${pct(st.p)}`;
+      line = `<div class="line">${pill(st)}<span class="num">${right}</span></div>`;
+    } else {
+      progress = '';
+      const m = a.kind === 'savings' ? 'Vrij te besteden of over te boeken' : a.monthly > 0 ? `Richtbedrag ${eur(a.monthly)} p/m` : 'Richtbedrag p/m nog bepalen';
+      line = `<div class="line">${pill(st)}<span>${esc(m)}</span></div>`;
+    }
+    const over = hasTarget(a) && (a.targetType === 'cap' || a.targetType === 'max') && a.balance > a.target;
+    const prio = a.kind === 'pot' ? `<span class="prio" title="Prioriteit">#${idx + 1}</span>` : '<span class="prio">vrij</span>';
+    return `
+      <article class="card pot status-${st.key}" id="pot-${a.id}" style="--id-color:${color(a)}">
+        <div class="top">
+          <div class="emoji" aria-hidden="true">${esc(a.emoji)}</div>
+          <div><div class="name">${esc(a.name)}</div><div class="kind">${esc(targetLabel(a))}</div></div>
+          ${prio}
+        </div>
+        <div class="bal num">${eur(a.balance)}${pend ? ` <small>→ ${eur(a.balance + pend)} gepland</small>` : ''}</div>
+        ${progress}
+        ${line}
+        <div class="line"><span>Deze periode erbij</span><span class="num">${added ? signed(added) : '—'}</span></div>
+        ${over ? `<button class="btn btn-sm" data-action="excess" data-id="${a.id}">↪ ${eur(a.balance - a.target)} overschot naar belegging</button>` : ''}
+        ${a.note ? `<div class="note" data-action="toggle-note" title="Tik om alles te lezen"><span>${esc(a.note)}</span></div>` : ''}
+        <div class="btns">
+          <button class="btn btn-sm" data-action="open-amount" data-id="${a.id}" data-tab="in" aria-label="Bedrag toevoegen aan ${esc(a.name)}">＋ Erbij</button>
+          <button class="btn btn-sm" data-action="open-amount" data-id="${a.id}" data-tab="out" aria-label="Bedrag opnemen uit ${esc(a.name)}">− Eraf</button>
+          <button class="btn btn-sm btn-icon" data-action="open-amount" data-id="${a.id}" data-tab="move" title="Overboeken of stand corrigeren" aria-label="Meer acties voor ${esc(a.name)}">⇄</button>
+        </div>
+      </article>`;
+  }
+
+  function renderPots() {
+    const list = pots();
+    const sav = state.accounts.filter((a) => a.kind === 'savings');
+    $('#pots').innerHTML = list.map((a, i) => potCard(a, i)).join('') + sav.map((a) => potCard(a, -1)).join('');
+  }
+
+  /** Vaste balk onderin op mobiel zolang er iets te verdelen is */
+  function renderMobileBar() {
+    const bar = $('#mobile-bar');
+    const u = state.unallocated;
+    bar.classList.toggle('show', u > 0);
+    document.body.classList.toggle('has-bar', u > 0);
+    bar.innerHTML = u > 0
+      ? `<div class="t"><small>Te verdelen</small><b class="num">${eur(u)}</b></div><button class="btn btn-primary" data-action="open-distribute">Verdelen →</button>`
+      : '';
+  }
+
+  /* ---------- grafiek: verdeling ---------- */
+  function renderAlloc() {
+    const items = ordered().filter((a) => a.balance > 0).map((a) => ({ name: a.name, v: a.balance, c: color(a) }));
+    if (state.unallocated > 0) items.push({ name: 'Te verdelen', v: state.unallocated, c: 'var(--series-other)' });
+    const tot = sum(items, (i) => i.v);
+    $('#alloc-total').textContent = eur(tot);
+    if (!tot) { $('#alloc').innerHTML = '<div class="chart-empty">Nog geen saldo.</div>'; return; }
+    $('#alloc').innerHTML = `
+      <div class="chart-wrap">
+        <div class="seg" role="img" aria-label="Verdeling van het totaal over rekeningen en potjes">
+          ${items.map((i, k) => `<div data-k="${k}" style="flex:${i.v} 0 0;background:${i.c}"></div>`).join('')}
+        </div>
+        <div class="tooltip" id="alloc-tip"></div>
+      </div>
+      <div class="legend">
+        ${items.map((i) => `<div class="li"><span class="dot" style="background:${i.c}"></span><span>${esc(i.name)}</span><span class="v num">${eur(i.v)} · ${pct((i.v / tot) * 100)}</span></div>`).join('')}
+      </div>`;
+    const tip = $('#alloc-tip');
+    const wrap = tip.parentElement;
+    $$('.seg > div', wrap).forEach((el) => {
+      hoverable(el, (ev) => {
+        const i = items[+el.dataset.k];
+        tip.innerHTML = `<div class="t">${esc(i.name)}</div><div class="r"><span><span class="dot" style="background:${i.c}"></span>Saldo</span><b class="num">${eur(i.v)}</b></div><div class="r"><span>Aandeel</span><b>${pct((i.v / tot) * 100)}</b></div>`;
+        const r = wrap.getBoundingClientRect();
+        tip.style.left = `${clamp(ev.clientX - r.left + 12, 0, r.width - 180)}px`;
+        tip.style.top = '34px';
+        tip.classList.add('show');
+      }, () => tip.classList.remove('show'));
+    });
+  }
+
+  /** Hover met muis, tik op touchscreen (tooltip verdwijnt na een paar seconden) */
+  function hoverable(el, show, hide) {
+    let t;
+    const onShow = (ev) => { clearTimeout(t); show(ev); if (ev.pointerType === 'touch') t = setTimeout(hide, 2500); };
+    el.addEventListener('pointermove', onShow);
+    el.addEventListener('pointerdown', onShow);
+    el.addEventListener('pointerleave', (ev) => { if (ev.pointerType !== 'touch') hide(); });
+  }
+
+  /** Stand per dag, teruggerekend uit het logboek (eind van elke dag met een boeking) */
+  function trendPoints() {
+    const isInv = (id) => acc(id)?.kind === 'invest';
+    const t = totals();
+    let inv = t.inv, sav = r2(t.pots + t.sav + t.un);
+    const live = state.log.filter((e) => !e.undone);
+    const days = [...new Set(live.map((e) => e.date).filter(Boolean))].sort().reverse();
+    const todayIso = iso(today());
+    const pts = [];
+    if (!days.length || days[0] < todayIso) pts.push({ d: todayIso, inv, sav });
+    for (const d of days) {
+      pts.push({ d, inv, sav });
+      for (const e of live.filter((x) => x.date === d)) {
+        for (const [id, v] of Object.entries(e.deltas || {})) { if (isInv(id)) inv = r2(inv - v); else sav = r2(sav - v); }
+        sav = r2(sav - (e.unalloc || 0));
+      }
+    }
+    return pts.reverse();
+  }
+
+  /* ---------- grafiek: verloop ---------- */
+  function renderTrend() {
+    const host = $('#trend');
+    const data = trendPoints();
+    const series = [
+      { key: 'inv', name: 'Beleggingsrekening', c: 'var(--series-1)' },
+      { key: 'sav', name: 'Spaarrekening + potjes', c: 'var(--series-2)' },
+    ];
+    if (!data.length) { host.innerHTML = '<div class="chart-empty">Nog geen gegevens.</div>'; return; }
+    const W = Math.max(320, host.clientWidth || 520);
+    const H = 240;
+    const m = { l: 44, r: W < 480 ? 118 : 150, t: 12, b: 26 };
+    const x0 = parseISO(data[0].d).getTime();
+    const x1 = Math.max(parseISO(data[data.length - 1].d).getTime(), x0 + 86400000 * 30);
+    const maxV = Math.max(...data.flatMap((d) => [d.inv, d.sav]), 1);
+    const step = niceStep(maxV / 4);
+    const yMax = Math.ceil(maxV / step) * step;
+    const X = (t) => m.l + ((t - x0) / (x1 - x0)) * (W - m.l - m.r);
+    const Y = (v) => H - m.b - (v / yMax) * (H - m.t - m.b);
+    const ticks = [];
+    for (let v = 0; v <= yMax + 0.1; v += step) ticks.push(v);
+    const pts = data.map((d) => ({ ...d, t: parseISO(d.d).getTime() }));
+    const path = (k) => pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.t).toFixed(1)},${Y(p[k]).toFixed(1)}`).join(' ');
+    const last = pts[pts.length - 1];
+    // eindlabels uit elkaar houden
+    let yInv = Y(last.inv), ySav = Y(last.sav);
+    if (Math.abs(yInv - ySav) < 16) { if (yInv < ySav) { yInv -= 8; ySav += 8; } else { yInv += 8; ySav -= 8; } }
+    const xTicks = [pts[0].t, x1];
+    host.innerHTML = `
+      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Verloop van beleggingsrekening en spaargeld">
+        <g class="grid">${ticks.map((v) => `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}"/>`).join('')}</g>
+        <g class="axis">
+          ${ticks.map((v) => `<text x="${m.l - 8}" y="${Y(v) + 4}" text-anchor="end">${v >= 1000 ? (v / 1000).toLocaleString('nl-NL') + 'k' : v}</text>`).join('')}
+          ${xTicks.map((t, i) => `<text x="${X(t)}" y="${H - 6}" text-anchor="${i ? 'end' : 'start'}">${fmtDate(new Date(t))}</text>`).join('')}
+        </g>
+        ${series.map((s) => `<path class="series" d="${path(s.key)}" stroke="${s.c}"/>`).join('')}
+        ${series.map((s) => pts.map((p) => `<circle cx="${X(p.t)}" cy="${Y(p[s.key])}" r="4" fill="${s.c}" stroke="var(--surface-1)" stroke-width="2"/>`).join('')).join('')}
+        <text class="endlabel" x="${X(last.t) + 10}" y="${yInv + 4}">Belegging <tspan font-weight="400" fill="var(--text-secondary)">${eur(last.inv)}</tspan></text>
+        <text class="endlabel" x="${X(last.t) + 10}" y="${ySav + 4}">Spaargeld <tspan font-weight="400" fill="var(--text-secondary)">${eur(last.sav)}</tspan></text>
+        <line class="crosshair" id="xh" y1="${m.t}" y2="${H - m.b}" style="display:none"/>
+        <rect x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${H - m.t - m.b}" fill="transparent" id="trend-hit"/>
+      </svg>
+      ${pts.length < 2 ? '<div class="hint" style="margin-top:4px">Het verloop groeit mee: elke dag met een boeking wordt een punt.</div>' : ''}
+      <div class="tooltip" id="trend-tip"></div>`;
+    const svg = $('svg', host), tip = $('#trend-tip'), xh = $('#xh');
+    hoverable($('#trend-hit'), (ev) => {
+      const r = svg.getBoundingClientRect();
+      const mx = ((ev.clientX - r.left) / r.width) * W;
+      let best = pts[0];
+      for (const p of pts) if (Math.abs(X(p.t) - mx) < Math.abs(X(best.t) - mx)) best = p;
+      xh.setAttribute('x1', X(best.t)); xh.setAttribute('x2', X(best.t)); xh.style.display = '';
+      tip.innerHTML = `<div class="t">${fmtDate(best.d, true)}</div>${series.map((s) => `<div class="r"><span><span class="dot" style="background:${s.c}"></span>${s.name}</span><b class="num">${eur(best[s.key])}</b></div>`).join('')}<div class="r"><span>Totaal</span><b class="num">${eur(best.inv + best.sav)}</b></div>`;
+      const px = (X(best.t) / W) * r.width;
+      tip.style.left = `${clamp(px + 12, 0, r.width - 200)}px`;
+      tip.style.top = '10px';
+      tip.classList.add('show');
+    }, () => { tip.classList.remove('show'); xh.style.display = 'none'; });
+  }
+  function niceStep(raw) {
+    const p = Math.pow(10, Math.floor(Math.log10(raw || 1)));
+    const n = raw / p;
+    return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p;
+  }
+
+  /* ---------- plannen, actiepunten, afspraken ---------- */
+  function renderPending() {
+    const t = iso(today());
+    const name = (id) => (id ? esc(acc(id)?.name || id) : 'buiten (extern)');
+    const items = state.pending.slice().sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
+    const inv = investAcc();
+    $('#pending').innerHTML = items.length ? items.map((p) => `
+      <li>
+        <div class="grow">
+          <div><b>${esc(p.label)}</b></div>
+          <div class="s">${name(p.from)} → ${name(p.to)} · ${p.date ? `${p.date <= t ? '<b style="color:var(--warning-ink)">verwacht ' : 'verwacht '}${fmtDate(p.date)}${p.date <= t ? '</b>' : ''}` : 'datum nog open'}</div>
+          ${p.note ? `<div class="s">${esc(p.note)}</div>` : ''}
+          <div style="display:flex;gap:6px;margin-top:6px">
+            <button class="btn btn-sm" data-action="exec-pending" data-id="${p.id}">✓ Uitvoeren</button>
+            <button class="btn btn-sm btn-ghost" data-action="del-pending" data-id="${p.id}">Verwijderen</button>
+          </div>
+        </div>
+        <span class="amt num">${eur(p.amount)}</span>
+      </li>`).join('') + `<li><div class="grow s">Fictieve stand beleggingsrekening na alle plannen</div><span class="amt num">${eur(inv.balance + pendingFor(inv.id))}</span></li>`
+      : '<li><span class="s">Geen geplande overboekingen.</span></li>';
+  }
+
+  function renderTodos() {
+    const t = iso(today());
+    const items = state.todos.slice().sort((a, b) => (a.done - b.done) || (a.due || '9999').localeCompare(b.due || '9999'));
+    $('#todos').innerHTML = items.length ? items.map((x) => `
+      <li>
+        <input type="checkbox" class="check" data-action="toggle-todo" data-id="${x.id}" ${x.done ? 'checked' : ''} aria-label="Afgerond">
+        <div class="grow">
+          <div class="${x.done ? 'done' : ''}">${esc(x.text)}</div>
+          <div class="s">${esc(x.owner || 'Samen')}${x.due ? ` · ${!x.done && x.due < t ? '<b style="color:var(--critical-ink)">verlopen ' : 'uiterlijk '}${fmtDate(x.due)}${!x.done && x.due < t ? '</b>' : ''}` : ''}</div>
+        </div>
+        <button class="btn btn-ghost btn-sm" data-action="del-todo" data-id="${x.id}" aria-label="Verwijderen">✕</button>
+      </li>`).join('') : '<li><span class="s">Niets meer te doen 🎉</span></li>';
+  }
+
+  function renderRules() {
+    const s = state.settings;
+    const prio = pots().map((p) => p.name.toLowerCase()).join(' → ');
+    const rules = [
+      `Elke ${s.creditDay}e komt ${eur(s.monthlyAmount)} op de spaarrekening; die verdelen we samen (per maand of per twee maanden).`,
+      `Minimaal ${eur(s.minInvest)} per maand (${eur(s.minInvest / 2)} p.p.) naar de beleggingsrekening.`,
+      `Prioriteit potjes: ${prio}.`,
+      ...state.rules,
+    ];
+    $('#rules').innerHTML = rules.map((r, i) => `<li><span class="n">${i + 1}</span><span class="grow">${esc(r)}</span></li>`).join('');
+  }
+
+  function renderHistory() {
+    const sel = $('#hist-filter');
+    const cur = sel.value || '';
+    sel.innerHTML = `<option value="">Alle rekeningen</option><option value="__un">Te verdelen</option>` +
+      ordered().map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join('');
+    sel.value = cur;
+    const rows = state.log.filter((e) => !cur || (cur === '__un' ? e.unalloc : e.deltas?.[cur] !== undefined));
+    const name = (id) => esc(acc(id)?.name || id);
+    $('#history').innerHTML = rows.length ? `
+      <table>
+        <thead><tr><th>Datum</th><th>Omschrijving</th><th>Effect</th><th></th></tr></thead>
+        <tbody>${rows.map((e) => {
+          const fx = Object.entries(e.deltas || {}).filter(([, v]) => v).map(([id, v]) => `<div><span class="${v > 0 ? 'pos' : 'neg'} num">${signed(v)}</span> ${name(id)}</div>`);
+          if (e.unalloc) fx.push(`<div><span class="${e.unalloc > 0 ? 'pos' : 'neg'} num">${signed(e.unalloc)}</span> te verdelen</div>`);
+          return `<tr class="${e.undone ? 'undone' : ''}">
+            <td class="num" style="white-space:nowrap">${fmtDate(e.date, true)}</td>
+            <td><div>${esc(e.title)} <span class="tag">${esc(e.who)}</span></div>${e.note ? `<div class="s" style="color:var(--text-secondary);font-size:12px">${esc(e.note)}</div>` : ''}</td>
+            <td>${fx.join('') || '<span style="color:var(--text-muted)">—</span>'}</td>
+            <td class="r">${e.type !== 'start' && !e.undone ? `<button class="btn btn-ghost btn-sm" data-action="undo" data-id="${e.id}" title="Ongedaan maken">↶</button>` : e.undone ? '<span class="tag">teruggedraaid</span>' : ''}</td>
+          </tr>`;
+        }).join('')}</tbody>
+      </table>` : '<div class="chart-empty">Geen boekingen.</div>';
+  }
+
+  /* ==========================================================================
+     Dialoog: verdelen
+     ========================================================================== */
+  let draft = {};
+  function openDistribute() {
+    if (state.unallocated <= 0) { toast('Er staat niets te verdelen.'); return; }
+    draft = {};
+    const dlg = $('#dlg-distribute');
+    const rows = ordered();
+    dlg.innerHTML = `
+      <div class="modal-head"><h2>Verdelen</h2><button class="btn btn-ghost btn-icon" data-action="close" aria-label="Sluiten">✕</button></div>
+      <div class="modal-body">
+        <div class="dist-summary" id="dist-summary"></div>
+        ${rows.map((a) => `
+          <div class="dist-row" data-id="${a.id}" style="--id-color:${color(a)}">
+            <div class="info">
+              <div class="emoji" aria-hidden="true">${esc(a.emoji)}</div>
+              <div style="min-width:0"><div class="nm">${esc(a.name)}</div><div class="ctx" data-ctx></div></div>
+            </div>
+            <div class="ctrl">
+              <button class="btn btn-sm btn-icon" data-action="d-step" data-id="${a.id}" data-v="-25" aria-label="25 euro minder">−</button>
+              <div class="money"><input class="input num" inputmode="decimal" data-d-input="${a.id}" value="" placeholder="0" aria-label="Bedrag naar ${esc(a.name)}"></div>
+              <button class="btn btn-sm btn-icon" data-action="d-step" data-id="${a.id}" data-v="25" aria-label="25 euro meer">+</button>
+            </div>
+            <div class="quick" data-quick></div>
+          </div>`).join('')}
+      </div>
+      <div class="modal-foot">
+        <input class="input" id="dist-note" placeholder="Notitie (optioneel), bijv. 'december'" style="flex:1;min-width:180px">
+        <div style="display:flex;gap:8px">
+          <button class="btn" data-action="close">Annuleren</button>
+          <button class="btn btn-primary" id="dist-book" data-action="d-book">Verdeling boeken</button>
+        </div>
+      </div>`;
+    dlg.showModal();
+    updateDist(true);
+  }
+
+  function updateDist(full = false) {
+    const total = state.unallocated;
+    const used = sum(Object.values(draft));
+    const left = r2(total - used);
+    const inv = investAcc();
+    const invTotal = addedThisPeriod(inv.id) + (draft[inv.id] || 0);
+    const min = state.settings.minInvest;
+    const segs = ordered().filter((a) => draft[a.id] > 0);
+    $('#dist-summary').innerHTML = `
+      <div class="nums">
+        <div><div class="hint">Nog te verdelen</div><div class="left num ${left < 0 ? 'neg' : left === 0 ? 'zero' : ''}">${eur(left)}</div></div>
+        <div style="text-align:right"><div class="hint">Verdeeld</div><div class="num" style="font-weight:600">${eur(used)} van ${eur(total)}</div></div>
+      </div>
+      <div class="seg" style="height:12px;background:var(--track);border-radius:999px" aria-hidden="true">
+        ${segs.map((a) => `<div style="flex:${draft[a.id]} 0 0;background:${color(a)}" title="${esc(a.name)}: ${eur(draft[a.id])}"></div>`).join('')}
+        ${left > 0 ? `<div style="flex:${left} 0 0;background:transparent"></div>` : ''}
+      </div>
+      <div class="dist-tools">
+        <button class="chip" data-action="d-suggest">✨ Voorstel volgens afspraken</button>
+        <button class="chip" data-action="d-rest" data-id="${inv.id}">Rest naar belegging</button>
+        <button class="chip" data-action="d-clear">Alles op 0</button>
+      </div>
+      ${left < 0 ? `<div class="hint err" style="margin-top:8px">Je verdeelt ${eur(-left)} meer dan er beschikbaar is.</div>` : ''}
+      ${invTotal < min ? `<div class="hint warn" style="margin-top:8px">⚠ Afspraak: minimaal ${eur(min)} per maand naar de beleggingsrekening (nu ${eur(invTotal)} deze periode).</div>` : ''}
+      ${left > 0 && used > 0 ? `<div class="hint" style="margin-top:8px">${eur(left)} blijft staan om later te verdelen.</div>` : ''}`;
+
+    for (const row of $$('.dist-row')) {
+      const a = acc(row.dataset.id);
+      if (!a) { row.remove(); continue; }
+      const v = draft[a.id] || 0;
+      const after = r2(a.balance + v);
+      row.classList.toggle('active', v > 0);
+      const input = $('[data-d-input]', row);
+      if (full || document.activeElement !== input) input.value = v ? String(v).replace('.', ',') : '';
+      let ctx = `${eur(a.balance)}${v ? ` → <b>${eur(after)}</b>` : ''}`;
+      if (hasTarget(a)) {
+        const need = r2(a.target - after);
+        if (a.targetType === 'goal') ctx += ` · ${pct((after / a.target) * 100)} van doel`;
+        else if (need > 0) ctx += ` · nog ${eur(need)} tot ${a.targetType === 'min' ? 'minimum' : a.targetType === 'cap' ? 'dak' : 'max'}`;
+        else if (need < 0 && a.targetType !== 'min') ctx += ` · <span style="color:var(--warning-ink)">${eur(-need)} boven ${a.targetType === 'cap' ? 'dak' : 'max'}</span>`;
+        else ctx += a.targetType === 'min' ? ' · minimum gehaald ✓' : ' · vol ✓';
+      } else if (a.monthly > 0) ctx += ` · richtbedrag ${eur(a.monthly)} p/m`;
+      $('[data-ctx]', row).innerHTML = ctx;
+
+      const q = [];
+      if (a.kind === 'invest') q.push([`Minimum ${eur(min)}`, Math.max(0, min - addedThisPeriod(a.id))]);
+      if (hasTarget(a) && a.targetType !== 'goal') {
+        const need = r2(a.target - a.balance);
+        if (need > 0) q.push([`Tot ${a.targetType === 'min' ? 'minimum' : a.targetType === 'cap' ? 'dak' : 'max'} ${eur(need)}`, need]);
+      }
+      if (a.monthly > 0 && a.kind !== 'invest') {
+        const room = hasTarget(a) && a.targetType !== 'min' ? r2(a.target - a.balance) : Infinity;
+        if (room > 0) q.push([`Richtbedrag ${eur(Math.min(a.monthly, room))}`, Math.min(a.monthly, room)]);
+      }
+      if (!hasTarget(a) && a.kind === 'pot') q.push(['€ 50', 50], ['€ 100', 100], ['€ 250', 250]);
+      if (left > 0) q.push([`+ rest ${eur(left)}`, r2(v + left)]);
+      $('[data-quick]', row).innerHTML = q.map(([l, val]) => `<button class="chip" data-action="d-set" data-id="${a.id}" data-v="${val}">${esc(l)}</button>`).join('');
+    }
+    const book = $('#dist-book');
+    book.disabled = left < 0 || used <= 0;
+    book.textContent = used > 0 ? `Verdeling boeken (${eur(used)})` : 'Verdeling boeken';
+  }
+
+  function bookDistribution() {
+    const deltas = {};
+    for (const [id, v] of Object.entries(draft)) if (v > 0 && acc(id)) deltas[id] = r2(v);
+    const used = sum(Object.values(deltas));
+    if (!used) return;
+    if (used > state.unallocated + 0.001) { toast(`Er staat nog maar ${eur(state.unallocated)} te verdelen (net bijgewerkt).`); updateDist(true); return; }
+    const note = $('#dist-note').value.trim();
+    const e = record({ type: 'distribute', title: 'Verdeling', note, deltas, unalloc: -used });
+    freshCredits = [];
+    $('#dlg-distribute').close();
+    render();
+    Object.keys(deltas).forEach((id) => { const el = $('#pot-' + id); if (el) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); } });
+    toast(`${eur(used)} verdeeld over ${Object.keys(deltas).length} ${Object.keys(deltas).length === 1 ? 'rekening' : 'rekeningen'}`, e.id);
+  }
+
+  /* ==========================================================================
+     Dialoog: bedrag per rekening
+     ========================================================================== */
+  let amt = null;
+  function openAmount(id, tab) {
+    amt = { id, tab: tab || 'in', source: state.unallocated > 0 ? 'inbox' : 'extern', dest: 'spent', to: '', value: '', note: '' };
+    renderAmount();
+    $('#dlg-amount').showModal();
+    setTimeout(() => $('#amt-value')?.focus(), 30);
+  }
+  function renderAmount() {
+    const a = acc(amt.id);
+    const isInv = a.kind === 'invest';
+    const tabs = [['in', '＋ Erbij'], ['out', '− Eraf'], ['move', '⇄ Overboeken'], ['correct', isInv ? '📊 Waarde' : '✎ Corrigeren']];
+    const others = ordered().filter((x) => x.id !== a.id);
+    if (amt.tab === 'move' && !amt.to) amt.to = others[0]?.id || '';
+    let body = '';
+    if (amt.tab === 'in') {
+      body = `
+        <div class="field"><span class="lbl">Waar komt het vandaan?</span>
+          <div class="chips">
+            <button class="chip" data-action="amt-opt" data-k="source" data-v="inbox" aria-pressed="${amt.source === 'inbox'}">Uit ‘te verdelen’ (${eur(state.unallocated)})</button>
+            <button class="chip" data-action="amt-opt" data-k="source" data-v="extern" aria-pressed="${amt.source === 'extern'}">Van buiten (vakantiegeld, teruggaaf, bonus…)</button>
+          </div>
+        </div>`;
+    } else if (amt.tab === 'out') {
+      body = `
+        <div class="field"><span class="lbl">Waar gaat het heen?</span>
+          <div class="chips">
+            <button class="chip" data-action="amt-opt" data-k="dest" data-v="spent" aria-pressed="${amt.dest === 'spent'}">Uitgegeven / betaald</button>
+            <button class="chip" data-action="amt-opt" data-k="dest" data-v="inbox" aria-pressed="${amt.dest === 'inbox'}">Terug naar ‘te verdelen’</button>
+          </div>
+        </div>`;
+    } else if (amt.tab === 'move') {
+      body = `
+        <div class="field"><label for="amt-to">Naar</label>
+          <select class="input" id="amt-to">${others.map((o) => `<option value="${o.id}" ${o.id === amt.to ? 'selected' : ''}>${esc(o.emoji)} ${esc(o.name)} (${eur(o.balance)})</option>`).join('')}</select>
+        </div>`;
+    }
+    const isCorrect = amt.tab === 'correct';
+    const label = isCorrect ? (isInv ? 'Actuele waarde volgens de bank/broker' : 'Werkelijke stand') : 'Bedrag';
+    const presets = isCorrect ? '' : `<div class="chips" style="margin-top:8px">${[25, 50, 100, 250, 500].map((v) => `<button class="chip" data-action="amt-preset" data-v="${v}">${eur(v)}</button>`).join('')}
+      ${amt.tab !== 'in' ? `<button class="chip" data-action="amt-preset" data-v="${a.balance}">Alles (${eur(a.balance)})</button>` : ''}
+      ${amt.tab === 'in' && amt.source === 'inbox' && state.unallocated > 0 ? `<button class="chip" data-action="amt-preset" data-v="${state.unallocated}">Alles (${eur(state.unallocated)})</button>` : ''}</div>`;
+    const hintIn = amt.tab === 'in' && amt.source === 'extern' && isInv ? '<div class="hint" style="margin-top:6px">💡 Teruggaaf Belastingdienst? Die gaat volgens afspraak altijd hierheen.</div>' : '';
+    const hintCap = amt.tab === 'in' && hasTarget(a) && a.targetType === 'cap' && a.balance >= a.target ? `<div class="hint warn" style="margin-top:6px">⚠ Dit potje is vol (dak ${eur(a.target)}). Afspraak: potjes met een dak krijgen niets zolang ze vol zijn.</div>` : '';
+    $('#dlg-amount').innerHTML = `
+      <div class="modal-head"><h2>${esc(a.emoji)} ${esc(a.name)}</h2><button class="btn btn-ghost btn-icon" data-action="close" aria-label="Sluiten">✕</button></div>
+      <div class="modal-body">
+        <div class="seg-ctl" role="tablist">${tabs.map(([k, l]) => `<button role="tab" data-action="amt-tab" data-v="${k}" aria-pressed="${amt.tab === k}">${l}</button>`).join('')}</div>
+        <div class="hint" style="margin:-6px 0 14px">Huidige stand: <b class="num">${eur(a.balance)}</b>${hasTarget(a) ? ` · ${esc(targetLabel(a))}` : ''}</div>
+        ${body}
+        <div class="field"><label for="amt-value">${label}</label>
+          <div class="money big"><input class="input num" id="amt-value" inputmode="decimal" placeholder="${isCorrect ? String(a.balance).replace('.', ',') : '0'}" value="${esc(amt.value)}" autocomplete="off"></div>
+          ${presets}${hintIn}${hintCap}
+          <div class="hint" id="amt-preview" style="margin-top:8px"></div>
+        </div>
+        <div class="field"><label for="amt-note">Notitie (optioneel)</label><input class="input" id="amt-note" value="${esc(amt.note)}" placeholder="${amt.tab === 'out' ? 'bijv. nieuwe vaatwasser' : amt.tab === 'in' ? 'bijv. vakantiegeld mei' : ''}"></div>
+      </div>
+      <div class="modal-foot"><span class="hint">Geboekt door <b>${esc(currentName())}</b></span>
+        <div style="display:flex;gap:8px"><button class="btn" data-action="close">Annuleren</button><button class="btn btn-primary" id="amt-save" data-action="amt-save">Opslaan</button></div>
+      </div>`;
+    updateAmountPreview();
+  }
+  function updateAmountPreview() {
+    const a = acc(amt.id);
+    const v = parseAmount(amt.value);
+    let msg = '', ok = v > 0, err = '';
+    if (amt.tab === 'in') {
+      msg = `${eur(a.balance)} → <b>${eur(a.balance + v)}</b>`;
+      if (amt.source === 'inbox' && v > state.unallocated) { err = `Er staat maar ${eur(state.unallocated)} te verdelen.`; ok = false; }
+    } else if (amt.tab === 'out') {
+      msg = `${eur(a.balance)} → <b>${eur(a.balance - v)}</b>`;
+      if (v > a.balance) { err = 'Meer dan het saldo.'; ok = false; }
+    } else if (amt.tab === 'move') {
+      const to = acc($('#amt-to')?.value || amt.to);
+      msg = to ? `${esc(a.name)} ${eur(a.balance - v)} · ${esc(to.name)} ${eur(to.balance + v)}` : '';
+      if (v > a.balance) { err = 'Meer dan het saldo.'; ok = false; }
+    } else {
+      ok = String(amt.value).trim() !== '' && v >= 0;
+      if (ok) { const d = r2(v - a.balance); msg = `Verschil: <b class="${d >= 0 ? 'pos' : 'neg'}">${signed(d)}</b>`; }
+    }
+    const el = $('#amt-preview');
+    if (el) { el.innerHTML = err ? `<span class="err" style="color:var(--critical-ink)">${err}</span>` : msg; }
+    const btn = $('#amt-save');
+    if (btn) btn.disabled = !ok;
+  }
+  function saveAmount() {
+    const a = acc(amt.id);
+    const v = parseAmount(amt.value);
+    const note = $('#amt-note').value.trim();
+    let e;
+    if (amt.tab === 'in') {
+      e = record({ type: amt.source === 'inbox' ? 'distribute' : 'deposit', title: amt.source === 'inbox' ? `Naar ${a.name}` : `Storting ${a.name}`, note, deltas: { [a.id]: v }, unalloc: amt.source === 'inbox' ? -v : 0 });
+    } else if (amt.tab === 'out') {
+      e = record({ type: amt.dest === 'inbox' ? 'return' : 'withdraw', title: amt.dest === 'inbox' ? `Terug uit ${a.name}` : `Opname ${a.name}`, note, deltas: { [a.id]: -v }, unalloc: amt.dest === 'inbox' ? v : 0 });
+    } else if (amt.tab === 'move') {
+      const to = acc($('#amt-to').value);
+      e = record({ type: 'transfer', title: `${a.name} → ${to.name}`, note, deltas: { [a.id]: -v, [to.id]: v } });
+    } else {
+      const d = r2(v - a.balance);
+      if (!d) { $('#dlg-amount').close(); return; }
+      e = record({ type: 'correct', title: a.kind === 'invest' ? 'Waardeverandering belegging' : `Correctie ${a.name}`, note, deltas: { [a.id]: d } });
+    }
+    $('#dlg-amount').close();
+    render();
+    const el = $('#pot-' + a.id); if (el) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+    toast(`${e.title}: ${Object.values(e.deltas).map(signed).join(' / ')}`, e.id);
+  }
+
+  /* ==========================================================================
+     Dialoog: extra binnengekomen / plannen / actiepunt
+     ========================================================================== */
+  function openSimple(html, onSubmit) {
+    const dlg = $('#dlg-simple');
+    dlg.innerHTML = html;
+    dlg.showModal();
+    dlg._submit = onSubmit;
+    setTimeout(() => $('input', dlg)?.focus(), 30);
+  }
+  function openExtra() {
+    const inv = investAcc();
+    openSimple(`
+      <div class="modal-head"><h2>Extra binnengekomen</h2><button class="btn btn-ghost btn-icon" data-action="close" aria-label="Sluiten">✕</button></div>
+      <div class="modal-body">
+        <div class="field"><span class="lbl">Wat is het?</span>
+          <div class="chips" id="extra-kind">
+            ${['Vakantiegeld', 'Bonus', 'Teruggaaf Belastingdienst', 'Overig'].map((k, i) => `<button class="chip" data-action="pick" data-v="${k}" aria-pressed="${i === 0}">${k}</button>`).join('')}
+          </div>
+          <div class="hint" id="extra-hint" style="margin-top:6px"></div>
+        </div>
+        <div class="field"><label for="extra-amt">Bedrag</label><div class="money big"><input class="input num" id="extra-amt" inputmode="decimal" placeholder="0"></div></div>
+        <div class="field"><label for="extra-note">Notitie (optioneel)</label><input class="input" id="extra-note"></div>
+      </div>
+      <div class="modal-foot"><span class="hint">Komt bij ‘te verdelen’, tenzij anders afgesproken.</span>
+        <div style="display:flex;gap:8px"><button class="btn" data-action="close">Annuleren</button><button class="btn btn-primary" data-action="submit">Toevoegen</button></div></div>`,
+    () => {
+      const kind = $('#extra-kind [aria-pressed="true"]').dataset.v;
+      const v = parseAmount($('#extra-amt').value);
+      if (!(v > 0)) { toast('Vul een bedrag in.'); return false; }
+      const note = $('#extra-note').value.trim();
+      let e;
+      if (kind === 'Teruggaaf Belastingdienst') e = record({ type: 'deposit', title: 'Teruggaaf Belastingdienst', note: note || 'Volgens afspraak direct naar de beleggingsrekening.', deltas: { [inv.id]: v } });
+      else e = record({ type: 'extra', title: kind, note, unalloc: v });
+      render();
+      toast(`${kind}: ${eur(v)} toegevoegd`, e.id);
+      return true;
+    });
+    const hints = {
+      'Vakantiegeld': 'Komt bij ‘te verdelen’. Tip: vul hiermee het vakantiepotje aan.',
+      'Bonus': 'Komt bij ‘te verdelen’. Check jullie afspraken over een bonus voordat je hem verdeelt.',
+      'Teruggaaf Belastingdienst': `Afspraak: gaat direct naar de ${inv.name}.`,
+      'Overig': 'Komt bij ‘te verdelen’.',
+    };
+    const setHint = () => { $('#extra-hint').textContent = hints[$('#extra-kind [aria-pressed="true"]').dataset.v]; };
+    setHint();
+    $('#extra-kind').addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-v]'); if (!b) return;
+      $$('#extra-kind .chip').forEach((c) => c.setAttribute('aria-pressed', c === b)); setHint();
+    });
+  }
+
+  function accountOptions(sel, withExtern) {
+    return (withExtern ? `<option value="">Buiten (extern)</option>` : '') +
+      ordered().map((a) => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
+  }
+  function openPendingForm() {
+    openSimple(`
+      <div class="modal-head"><h2>Overboeking plannen</h2><button class="btn btn-ghost btn-icon" data-action="close" aria-label="Sluiten">✕</button></div>
+      <div class="modal-body">
+        <div class="field"><label for="p-label">Omschrijving</label><input class="input" id="p-label" placeholder="bijv. Vakantiegeld mei"></div>
+        <div class="row2">
+          <div class="field"><label for="p-amt">Bedrag</label><div class="money"><input class="input num" id="p-amt" inputmode="decimal" placeholder="0"></div></div>
+          <div class="field"><label for="p-date">Verwachte datum</label><input class="input" type="date" id="p-date"></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label for="p-from">Van</label><select class="input" id="p-from">${accountOptions('', true)}</select></div>
+          <div class="field"><label for="p-to">Naar</label><select class="input" id="p-to">${accountOptions(investAcc().id, false)}</select></div>
+        </div>
+        <div class="field"><label for="p-note">Notitie</label><input class="input" id="p-note"></div>
+        <div class="hint">Geplande bedragen tellen mee in de fictieve stand (gearceerd in de balken).</div>
+      </div>
+      <div class="modal-foot"><span></span><div style="display:flex;gap:8px"><button class="btn" data-action="close">Annuleren</button><button class="btn btn-primary" data-action="submit">Plannen</button></div></div>`,
+    () => {
+      const amount = parseAmount($('#p-amt').value);
+      const label = $('#p-label').value.trim();
+      const from = $('#p-from').value || null, to = $('#p-to').value;
+      if (!label || !(amount > 0)) { toast('Vul omschrijving en bedrag in.'); return false; }
+      if (from === to) { toast('Van en naar zijn hetzelfde.'); return false; }
+      dispatch('pending.add', { item: { id: uid(), label, amount, from, to, date: $('#p-date').value || null, note: $('#p-note').value.trim() } });
+      render(); toast('Overboeking gepland');
+      return true;
+    });
+  }
+  function execPending(id) {
+    const p = state.pending.find((x) => x.id === id);
+    if (!p) return;
+    const from = p.from ? acc(p.from) : null;
+    if (from && from.balance < p.amount && !confirm(`${from.name} heeft maar ${eur(from.balance)}. Toch uitvoeren?`)) return;
+    const deltas = { [p.to]: p.amount };
+    if (p.from) deltas[p.from] = -p.amount;
+    const e = record({ type: p.from ? 'transfer' : 'deposit', title: p.label, note: p.note, deltas, pendingRestore: clone(p) });
+    render();
+    if (!e) return;
+    toast(`${p.label}: ${eur(p.amount)} geboekt`, e.id);
+  }
+
+  function openTodoForm() {
+    const cur = currentName();
+    openSimple(`
+      <div class="modal-head"><h2>Actiepunt toevoegen</h2><button class="btn btn-ghost btn-icon" data-action="close" aria-label="Sluiten">✕</button></div>
+      <div class="modal-body">
+        <div class="field"><label for="t-text">Wat moet er gebeuren?</label><input class="input" id="t-text"></div>
+        <div class="row2">
+          <div class="field"><label for="t-owner">Wie</label><select class="input" id="t-owner">${[...people(), 'Samen'].map((p) => `<option ${p === cur ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select></div>
+          <div class="field"><label for="t-due">Uiterlijk</label><input class="input" type="date" id="t-due"></div>
+        </div>
+      </div>
+      <div class="modal-foot"><span></span><div style="display:flex;gap:8px"><button class="btn" data-action="close">Annuleren</button><button class="btn btn-primary" data-action="submit">Toevoegen</button></div></div>`,
+    () => {
+      const text = $('#t-text').value.trim();
+      if (!text) return false;
+      dispatch('todo.add', { item: { id: uid(), text, owner: $('#t-owner').value, due: $('#t-due').value || null, done: false } });
+      render();
+      return true;
+    });
+  }
+
+  /* ==========================================================================
+     Dialoog: instellingen
+     ========================================================================== */
+  function openSettings() {
+    const s = state.settings;
+    const typeOpts = (v) => [['goal', 'Doel'], ['cap', 'Dak'], ['min', 'Minimum'], ['max', 'Maximum'], ['none', 'Geen dak']]
+      .map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${l}</option>`).join('');
+    const rows = ordered();
+    $('#dlg-settings').innerHTML = `
+      <div class="modal-head"><h2>Instellingen</h2><button class="btn btn-ghost btn-icon" data-action="close" aria-label="Sluiten">✕</button></div>
+      <div class="modal-body">
+        ${SYNC ? `
+        <div class="banner" style="margin-bottom:18px">
+          <span style="font-size:20px">👤</span>
+          <div class="grow">Ingelogd als <b>${esc(me.name || '')}</b><br><span class="hint">${esc(me.email || '')} · wijzigingen worden gedeeld met ${esc(members.filter((m) => m.email.toLowerCase() !== me.email).map((m) => m.name).join(' en ') || 'je partner')}</span></div>
+          <button class="btn btn-sm" data-action="logout">Uitloggen</button>
+        </div>` : ''}
+        <h3 style="font-size:14px;margin:0 0 10px">Maandinleg &amp; afspraken</h3>
+        <div class="row2">
+          <div class="field"><label for="s-amount">Bedrag per maand</label><div class="money"><input class="input num" id="s-amount" inputmode="decimal" value="${s.monthlyAmount}"></div></div>
+          <div class="field"><label for="s-day">Dag van de maand</label><input class="input num" id="s-day" type="number" min="1" max="31" value="${s.creditDay}"></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label for="s-min">Minimaal naar belegging p/m</label><div class="money"><input class="input num" id="s-min" inputmode="decimal" value="${s.minInvest}"></div></div>
+          <div class="field"><label for="s-un">Te verdelen (correctie)</label><div class="money"><input class="input num" id="s-un" inputmode="decimal" value="${state.unallocated}"></div></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label for="s-good">Groen vanaf (% van doel)</label><input class="input num" id="s-good" type="number" min="1" max="100" value="${s.good}"></div>
+          <div class="field"><label for="s-warn">Oranje vanaf (% van doel)</label><input class="input num" id="s-warn" type="number" min="0" max="100" value="${s.warn}"></div>
+        </div>
+        ${SYNC ? '' : `
+        <div class="row2">
+          <div class="field"><label for="s-p1">Naam 1</label><input class="input" id="s-p1" value="${esc(s.people[0])}"></div>
+          <div class="field"><label for="s-p2">Naam 2</label><input class="input" id="s-p2" value="${esc(s.people[1])}"></div>
+        </div>`}
+
+        <h3 style="font-size:14px;margin:18px 0 6px">Rekeningen &amp; potjes</h3>
+        <div class="hint" style="margin-bottom:8px">Richtbedrag p/m: bij potjes zonder dak het vaste bedrag per maand; bij potjes met dak het maximum om per maand aan te vullen (0 = in één keer). Prioriteit: lager = eerder.</div>
+        <div style="overflow:auto">
+        <table class="set-table">
+          <thead><tr><th></th><th>Naam</th><th>Soort</th><th>Doelbedrag</th><th>Richtbedrag p/m</th><th>Prio</th><th>Notitie</th><th></th></tr></thead>
+          <tbody id="s-accounts">${rows.map((a) => `
+            <tr data-id="${a.id}">
+              <td class="emo" data-label="Icoon"><input class="input" data-f="emoji" value="${esc(a.emoji)}" aria-label="Icoon"></td>
+              <td data-label="Naam"><input class="input" data-f="name" value="${esc(a.name)}" aria-label="Naam"></td>
+              <td data-label="Soort"><select class="input" data-f="targetType" aria-label="Soort doel">${typeOpts(a.targetType)}</select></td>
+              <td data-label="Doelbedrag"><input class="input num" data-f="target" inputmode="decimal" value="${a.target ?? ''}" style="width:95px" aria-label="Doelbedrag"></td>
+              <td data-label="Richtbedrag p/m"><input class="input num" data-f="monthly" inputmode="decimal" value="${a.monthly || 0}" style="width:85px" aria-label="Richtbedrag per maand"></td>
+              <td data-label="Prioriteit"><input class="input num" data-f="priority" type="number" value="${a.kind === 'pot' ? a.priority : ''}" ${a.kind === 'pot' ? '' : 'disabled'} style="width:58px" aria-label="Prioriteit"></td>
+              <td data-label="Notitie"><input class="input" data-f="note" value="${esc(a.note || '')}" style="min-width:180px" aria-label="Notitie"></td>
+              <td>${a.kind === 'pot' ? `<button class="btn btn-ghost btn-sm" data-action="s-del" data-id="${a.id}" title="Verwijderen" aria-label="Verwijderen">🗑<span class="m-only"> Potje verwijderen</span></button>` : ''}</td>
+            </tr>`).join('')}</tbody>
+        </table>
+        </div>
+        <button class="btn btn-sm" data-action="s-add" style="margin-top:8px">+ Nieuw potje</button>
+
+        <h3 style="font-size:14px;margin:18px 0 6px">Extra afspraken</h3>
+        <textarea class="input" id="s-rules" rows="4" aria-label="Afspraken, één per regel">${esc(state.rules.join('\n'))}</textarea>
+        <div class="hint">Eén afspraak per regel. Maandinleg, minimum belegging en prioriteit worden automatisch getoond.</div>
+
+        <h3 style="font-size:14px;margin:18px 0 6px">Back-up</h3>
+        <div class="hint" style="margin-bottom:8px">${SYNC
+          ? 'Alles staat in de gedeelde database. Een export is een extra back-up; importeren vervangt de stand voor jullie allebei.'
+          : 'De stand staat alleen in deze browser. Exporteer een back-up en importeer die op een ander apparaat.'} Het bestand bevat jullie saldi: bewaar het niet op een openbare plek.</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-sm" data-action="s-export">⬇ Exporteren (JSON)</button>
+          <label class="btn btn-sm" for="file-import" style="cursor:pointer">⬆ Importeren</label>
+          <button class="btn btn-sm" data-action="s-reset" style="color:var(--critical-ink)">${SYNC ? 'Leegmaken' : 'Terug naar beginstand'}</button>
+        </div>
+      </div>
+      <div class="modal-foot"><span></span><div style="display:flex;gap:8px"><button class="btn" data-action="close">Annuleren</button><button class="btn btn-primary" data-action="s-save">Opslaan</button></div></div>`;
+    $('#dlg-settings').showModal();
+  }
+
+  /** Leest het instellingenformulier uit (zonder iets op te slaan) */
+  function readSettingsForm() {
+    const s = state.settings;
+    const good = clamp(parseInt($('#s-good').value, 10) || 90, 1, 100);
+    const settings = {
+      monthlyAmount: parseAmount($('#s-amount').value) || s.monthlyAmount,
+      creditDay: clamp(parseInt($('#s-day').value, 10) || 25, 1, 31),
+      minInvest: parseAmount($('#s-min').value),
+      good,
+      warn: clamp(parseInt($('#s-warn').value, 10) || 50, 0, good),
+    };
+    if (!SYNC) settings.people = [$('#s-p1').value.trim() || 'Persoon 1', $('#s-p2').value.trim() || 'Persoon 2'];
+    const accounts = $$('#s-accounts tr').map((tr) => {
+      const a = acc(tr.dataset.id);
+      if (!a) return null;
+      const f = (k) => $(`[data-f="${k}"]`, tr);
+      let targetType = f('targetType').value;
+      const target = targetType === 'none' ? null : (parseAmount(f('target').value) || null);
+      if (!target) targetType = 'none';
+      const m = { id: a.id, emoji: f('emoji').value.trim() || '💰', name: f('name').value.trim() || a.name, targetType, target, monthly: parseAmount(f('monthly').value), note: f('note').value.trim() };
+      if (a.kind === 'pot') m.priority = parseInt(f('priority').value, 10) || 50;
+      return m;
+    }).filter(Boolean);
+    const rules = $('#s-rules').value.split('\n').map((x) => x.trim()).filter(Boolean);
+    return { settings, accounts, rules, un: parseAmount($('#s-un').value) };
+  }
+  function saveSettings(keepOpen = false) {
+    const f = readSettingsForm();
+    dispatch('config', { settings: f.settings, accounts: f.accounts, rules: f.rules });
+    if (f.un !== state.unallocated) record({ type: 'correct', title: 'Correctie te verdelen', unalloc: r2(f.un - state.unallocated) });
+    if (!keepOpen) { $('#dlg-settings').close(); toast('Instellingen opgeslagen'); }
+    render();
+  }
+  function addPot() {
+    saveSettings(true); // niets kwijtraken van wat al is ingevuld
+    const used = new Set(state.accounts.map((a) => a.slot));
+    let slot = 0;
+    for (let i = 1; i <= 8; i++) if (!used.has(i)) { slot = i; break; }
+    const maxP = Math.max(0, ...pots().map((p) => p.priority));
+    dispatch('account.add', { account: { id: 'pot-' + uid().slice(0, 8), name: 'Nieuw potje', emoji: '💰', kind: 'pot', balance: 0, target: null, targetType: 'none', monthly: 0, priority: maxP + 1, slot, note: '' } });
+    openSettings();
+    const rowsEl = $$('#s-accounts tr');
+    rowsEl[rowsEl.length - 2]?.scrollIntoView({ block: 'center' });
+  }
+  function delPot(id) {
+    const a = acc(id);
+    if (!a) return;
+    if (a.balance !== 0) { alert(`${a.name} heeft nog ${eur(a.balance)}. Boek het saldo eerst over naar een andere rekening.`); return; }
+    if (!confirm(`Potje “${a.name}” verwijderen?`)) return;
+    saveSettings(true);
+    dispatch('account.remove', { id });
+    openSettings();
+    render();
+  }
+  function exportFile() {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `spaar-dashboard-backup-${iso(today())}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  function importFile(ev) {
+    const file = ev.target.files[0];
+    ev.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const s = JSON.parse(reader.result);
+        if (!s || !Array.isArray(s.accounts) || !s.settings) throw new Error('Geen geldig back-upbestand');
+        const msg = SYNC
+          ? 'De stand wordt voor jullie allebei vervangen door deze back-up. De oude boekingen blijven in het logboek bewaard. Doorgaan?'
+          : 'De huidige stand in deze browser wordt vervangen door de back-up. Doorgaan?';
+        if (!confirm(msg)) return;
+        dispatch('reset', { state: normalize(s) });
+        $('#dlg-settings').close();
+        freshCredits = [];
+        processCredits();
+        render();
+        toast('Back-up geïmporteerd');
+      } catch (e) { alert('Importeren mislukt: ' + e.message); }
+    };
+    reader.readAsText(file);
+  }
+
+  /** Beginstand voor lokaal gebruik: data/beginstand.json (niet in git) of het lege sjabloon */
+  async function localBeginstand() {
+    try {
+      const r = await fetch('data/beginstand.json', { cache: 'no-store' });
+      if (r.ok) return normalize(await r.json());
+    } catch { /* geen bestand: sjabloon */ }
+    return normalize(templateState());
+  }
+
+  /* ---------- toast ---------- */
+  let toastTimer;
+  function toast(msg, undoId) {
+    const t = $('#toast');
+    t.innerHTML = `<span>${esc(msg)}</span>${undoId ? `<button data-action="undo" data-id="${undoId}">Ongedaan maken</button>` : ''}`;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), undoId ? 6000 : 3000);
+  }
+
+  /* ==========================================================================
+     Events
+     ========================================================================== */
+  const actions = {
+    'set-who': (el) => { localWho = el.dataset.who; localStorage.setItem(K.who, localWho); renderHeader(); },
+    'open-distribute': () => openDistribute(),
+    'open-extra': () => openExtra(),
+    'open-settings': () => openSettings(),
+    'add-pending': () => openPendingForm(),
+    'add-todo': () => openTodoForm(),
+    'logout': () => logout(),
+    'toggle-note': (el) => el.classList.toggle('open'),
+    'dismiss-banner': () => { const c = state.log.find((e) => e.type === 'credit' && !e.undone); if (c) localStorage.setItem(K.dismissed, c.id); renderBanner(); },
+    'init-empty': () => {
+      if (!confirm('Beginnen met een lege stand (alleen een beleggingsrekening en spaarrekening)?')) return;
+      dispatch('reset', { state: normalize(templateState()) });
+      render();
+    },
+    'open-amount': (el) => openAmount(el.dataset.id, el.dataset.tab),
+    'excess': (el) => {
+      const a = acc(el.dataset.id); const inv = investAcc(); const v = r2(a.balance - a.target);
+      if (v <= 0) return;
+      const e = record({ type: 'transfer', title: `Overschot ${a.name} → ${inv.name}`, deltas: { [a.id]: -v, [inv.id]: v } });
+      render(); if (e) toast(`${eur(v)} naar ${inv.name}`, e.id);
+    },
+    'undo': (el) => undo(el.dataset.id),
+    'close': (el) => el.closest('dialog').close(),
+    'submit': (el) => { const dlg = el.closest('dialog'); if (dlg._submit && dlg._submit() !== false) dlg.close(); },
+    'pick': () => {},
+
+    // verdelen
+    'd-step': (el) => { const id = el.dataset.id; draft[id] = r2(Math.max(0, (draft[id] || 0) + Number(el.dataset.v))); updateDist(true); },
+    'd-set': (el) => { draft[el.dataset.id] = r2(Number(el.dataset.v)); updateDist(true); },
+    'd-rest': (el) => { const left = r2(state.unallocated - sum(Object.values(draft))); if (left > 0) draft[el.dataset.id] = r2((draft[el.dataset.id] || 0) + left); updateDist(true); },
+    'd-clear': () => { draft = {}; updateDist(true); },
+    'd-suggest': () => { draft = suggest(state.unallocated); updateDist(true); },
+    'd-book': () => bookDistribution(),
+
+    // bedrag
+    'amt-tab': (el) => { amt.value = $('#amt-value').value; amt.note = $('#amt-note').value; amt.tab = el.dataset.v; renderAmount(); },
+    'amt-opt': (el) => { amt.value = $('#amt-value').value; amt.note = $('#amt-note').value; amt[el.dataset.k] = el.dataset.v; renderAmount(); },
+    'amt-preset': (el) => { amt.value = String(el.dataset.v).replace('.', ','); $('#amt-value').value = amt.value; updateAmountPreview(); },
+    'amt-save': () => saveAmount(),
+
+    // plannen & todo
+    'exec-pending': (el) => execPending(el.dataset.id),
+    'del-pending': (el) => { if (!confirm('Geplande overboeking verwijderen?')) return; dispatch('pending.remove', { id: el.dataset.id }); render(); },
+    'toggle-todo': (el) => { dispatch('todo.set', { id: el.dataset.id, done: el.checked }); renderTodos(); },
+    'del-todo': (el) => { dispatch('todo.remove', { id: el.dataset.id }); renderTodos(); },
+
+    // instellingen
+    's-save': () => saveSettings(),
+    's-add': () => addPot(),
+    's-del': (el) => delPot(el.dataset.id),
+    's-export': () => exportFile(),
+    's-reset': async () => {
+      const msg = SYNC
+        ? 'De stand voor jullie allebei leegmaken? De oude boekingen blijven in het logboek staan. Tip: exporteer eerst een back-up.'
+        : 'Alles terugzetten naar de beginstand? Alle boekingen in deze browser gaan verloren. Tip: exporteer eerst een back-up.';
+      if (!confirm(msg)) return;
+      dispatch('reset', { state: SYNC ? normalize(templateState()) : await localBeginstand() });
+      $('#dlg-settings').close(); freshCredits = []; processCredits(); render(); toast(SYNC ? 'Stand leeggemaakt' : 'Beginstand hersteld');
+    },
+  };
+
+  document.addEventListener('click', (ev) => {
+    const el = ev.target.closest('[data-action]');
+    if (!el || el.disabled) return;
+    const fn = actions[el.dataset.action];
+    if (!fn) return;
+    if (el.type !== 'checkbox') ev.preventDefault();
+    fn(el, ev);
+  });
+
+  document.addEventListener('input', (ev) => {
+    const t = ev.target;
+    if (t.matches('[data-d-input]')) { draft[t.dataset.dInput] = Math.max(0, parseAmount(t.value)); updateDist(false); }
+    else if (t.id === 'amt-value') { amt.value = t.value; updateAmountPreview(); }
+  });
+  document.addEventListener('change', (ev) => {
+    if (ev.target.id === 'amt-to') { amt.to = ev.target.value; updateAmountPreview(); }
+    if (ev.target.id === 'hist-filter') renderHistory();
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' && ev.target.matches('#dlg-amount input')) { ev.preventDefault(); if (!$('#amt-save').disabled) saveAmount(); }
+    if (ev.key === 'Enter' && ev.target.matches('#dlg-simple input')) { ev.preventDefault(); $('#dlg-simple [data-action="submit"]').click(); }
+  });
+  // klik op de achtergrond sluit een dialoog
+  $$('dialog').forEach((d) => d.addEventListener('click', (ev) => { if (ev.target === d) d.close(); }));
+
+  let rz;
+  window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(renderTrend, 120); });
+
+  /* ---------- start ---------- */
+  $('#file-import').addEventListener('change', importFile);
+  window.addEventListener('online', () => { if (SYNC) catchUp(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    if (SYNC) catchUp(); else { processCredits(); render(); }
+  });
+  setInterval(() => { if (SYNC && outbox.length) flush(); }, 30000);
+
+  async function start() {
+    loadLocal();
+    rebuild();
+    if (SYNC) {
+      render();
+      await startSync();
+      return;
+    }
+    // Lokaal: eenmalig overnemen uit de vorige versie, anders beginstand laden
+    if (!events.length) {
+      let old = null;
+      try { old = JSON.parse(localStorage.getItem('spaar-dashboard:v1') || 'null'); } catch { old = null; }
+      dispatch('reset', { state: old && Array.isArray(old.accounts) ? normalize(old) : await localBeginstand() }, 'init');
+    }
+    processCredits();
+    render();
+  }
+  start();
+})();

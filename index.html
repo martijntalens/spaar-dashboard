@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1f6f5c">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Sparen">
+  <title>Spaar-dashboard</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">🐷</div>
+        <div>
+          <h1>Ons spaar-dashboard</h1>
+          <p id="today"></p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <div class="who" role="group" aria-label="Wie gebruikt het dashboard" id="who"></div>
+        <button class="btn" id="btn-settings" data-action="open-settings" title="Instellingen, potjes en back-up" aria-label="Instellingen, potjes en back-up">⚙️<span class="lbl"> Instellingen</span></button>
+      </div>
+    </header>
+
+    <div id="banner"></div>
+
+    <!-- Hero -->
+    <section class="hero" aria-label="Overzicht">
+      <div class="card inbox" id="inbox"></div>
+      <div class="card stat" id="stat-total"></div>
+      <div class="card stat" id="stat-next"></div>
+    </section>
+
+    <!-- Beleggingsrekening -->
+    <h2 class="section-title">Beleggingsrekening</h2>
+    <section class="card" id="invest"></section>
+
+    <!-- Potjes -->
+    <div class="card-title" style="margin:28px 0 12px;flex-wrap:wrap">
+      <h2 class="section-title" style="margin:0">Spaarpotjes <span style="text-transform:none;letter-spacing:0;font-weight:500">· op prioriteit</span></h2>
+      <div class="legend-status" id="status-legend"></div>
+    </div>
+    <section class="pots" id="pots"></section>
+
+    <!-- Inzicht -->
+    <h2 class="section-title">Inzicht</h2>
+    <section class="grid-2">
+      <div class="card">
+        <div class="card-title"><h2>Waar staat ons geld?</h2><span class="sub" id="alloc-total"></span></div>
+        <div id="alloc"></div>
+      </div>
+      <div class="card">
+        <div class="card-title"><h2>Verloop</h2><span class="sub">per dag, na elke boeking</span></div>
+        <div class="chart-wrap" id="trend"></div>
+      </div>
+    </section>
+
+    <!-- Plannen & afspraken -->
+    <h2 class="section-title">Plannen &amp; afspraken</h2>
+    <section class="grid-3">
+      <div class="card">
+        <div class="card-title"><h2>Geplande overboekingen</h2><button class="btn btn-sm" id="btn-add-pending" data-action="add-pending">+ Plannen</button></div>
+        <ul class="list" id="pending"></ul>
+      </div>
+      <div class="card">
+        <div class="card-title"><h2>Actiepunten</h2><button class="btn btn-sm" id="btn-add-todo" data-action="add-todo">+ Toevoegen</button></div>
+        <ul class="list" id="todos"></ul>
+      </div>
+      <div class="card">
+        <div class="card-title"><h2>Onze afspraken</h2></div>
+        <ul class="list rules" id="rules"></ul>
+      </div>
+    </section>
+
+    <!-- Geschiedenis -->
+    <h2 class="section-title">Geschiedenis</h2>
+    <section class="card">
+      <div class="card-title">
+        <h2>Alle boekingen</h2>
+        <select class="input" id="hist-filter" style="width:auto" aria-label="Filter op rekening"></select>
+      </div>
+      <div class="history" id="history"></div>
+    </section>
+
+    <p class="foot" id="foot"></p>
+  </div>
+
+  <!-- Dialogs -->
+  <dialog id="dlg-distribute" class="wide"></dialog>
+  <dialog id="dlg-amount"></dialog>
+  <dialog id="dlg-settings" class="wide"></dialog>
+  <dialog id="dlg-simple"></dialog>
+
+  <div class="login" id="login" hidden></div>
+  <input type="file" id="file-import" accept="application/json,.json" hidden>
+  <div class="mobile-bar" id="mobile-bar"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- Supabase-gegevens voor synchronisatie (leeg = alleen dit apparaat) -->
+  <script src="js/config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
+  <script src="js/app.js" defer></script>
+</body>
+</html>
