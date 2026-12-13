@@ -107,7 +107,7 @@
           <h3>De vakken ernaast</h3>
           <dl class="def">
             <dt>Totaal gespaard &amp; belegd</dt><dd>Alles bij elkaar: belegging, potjes, vrije spaarrekening en wat nog te verdelen is. Daaronder de <i>fictieve</i> stand: hoeveel het is als alle <a href="#gepland">geplande overboekingen</a> zijn gedaan.</dd>
-            <dt>Volgende maandinleg</dt><dd>Over hoeveel dagen het volgende maandbedrag komt, hoeveel er minimaal naar de belegging gaat, en hoeveel daarvan deze periode al is gedaan.</dd>
+            <dt>Volgende maandinleg</dt><dd>Over hoeveel dagen het volgende maandbedrag komt. Dat bedrag is <b>helemaal vrij te verdelen</b>. Daaronder zie je de vaste inleg op de beleggingsrekening, die <i>los</i> van het maandbedrag gaat (als <a href="#gepland">terugkerende overboeking</a> ingepland).</dd>
           </dl>
         </section>
 
@@ -125,14 +125,12 @@
           <h3>Het voorstel volgens afspraken</h3>
           <p>Het voorstel volgt deze volgorde:</p>
           <ol>
-            <li>Eerst het <b>minimum naar de beleggingsrekening</b> (voor zover deze periode nog niet gedaan).</li>
-            <li>Dan de <b>potjes op volgorde van prioriteit</b>: potjes met een dak of minimum worden aangevuld tot hun doel (maximaal het richtbedrag per maand), potjes zonder dak krijgen hun vaste richtbedrag.</li>
+            <li>Eerst de <b>potjes op volgorde van prioriteit</b>: potjes met een dak of minimum worden aangevuld tot hun doel (maximaal het richtbedrag per maand), potjes zonder dak krijgen hun vaste richtbedrag.</li>
             <li>Wat overblijft gaat <b>naar de beleggingsrekening</b>.</li>
           </ol>
-          <p>Je kunt het voorstel daarna gewoon nog aanpassen.</p>
+          <p>Je kunt het voorstel daarna gewoon nog aanpassen. De vaste inleg op de beleggingsrekening komt <b>niet</b> uit dit bedrag: die plan je als <a href="#gepland">terugkerende overboeking</a>.</p>
           <h3>Snelknoppen per rekening</h3>
           <dl class="def">
-            <dt>Minimum</dt><dd>Zet het afgesproken minimum voor de belegging klaar.</dd>
             <dt>Tot dak / tot minimum / tot max</dt><dd>Vult een potje precies aan tot zijn doel.</dd>
             <dt>Richtbedrag</dt><dd>Het vaste bedrag per maand dat bij dit potje hoort.</dd>
             <dt>+ rest</dt><dd>Zet alles wat nog over is bij deze rekening.</dd>
@@ -140,7 +138,7 @@
             <dt>Alles op 0</dt><dd>Begin opnieuw.</dd>
           </dl>
           <div class="tip"><span class="ic">💡</span><div><b>Deels verdelen mag.</b> Boek je minder dan er klaarstaat, dan blijft de rest gewoon staan voor later.</div></div>
-          <div class="warn-box"><span class="ic">⚠️</span><div>Verdeel je meer dan er is, dan wordt het bedrag rood en kun je niet boeken. Gaat er te weinig naar de belegging volgens jullie afspraak, dan zie je een oranje waarschuwing (boeken kan dan nog wel).</div></div>
+          <div class="warn-box"><span class="ic">⚠️</span><div>Verdeel je meer dan er is, dan wordt het bedrag rood en kun je niet boeken.</div></div>
         </section>
 
         <!-- Beleggingsrekening -->
@@ -156,9 +154,10 @@
             <dt>Gevulde balk</dt><dd>De huidige stand. De kleur laat zien hoe jullie ervoor staan (zie <a href="#kleuren">Kleuren</a>).</dd>
             <dt>Gearceerd deel</dt><dd>Geld dat nog gepland staat, zoals een overboeking die nog moet komen. Samen is dat de <i>fictieve stand</i>.</dd>
             <dt>Nog nodig tot doel</dt><dd>Het verschil tussen de stand en het doel.</dd>
-            <dt>Doel bereikt bij … p/m</dt><dd>Wanneer jullie het doel halen als je alleen het minimum per maand inlegt.</dd>
+            <dt>Doel bereikt bij vaste inleg … p/m</dt><dd>Wanneer jullie het doel halen met alleen de vaste inleg: het bedrag per maand uit de terugkerende overboekingen naar de beleggingsrekening. Staat er nog niets ingepland, dan zie je <i>Plan een terugkerende overboeking</i>.</dd>
             <dt>Incl. geplande overboekingen</dt><dd>Dezelfde prognose, maar dan met de geplande bedragen erbij.</dd>
-            <dt>Deze periode</dt><dd>Hoeveel er sinds de laatste maandinleg is ingelegd, vergeleken met het minimum. Groen = minimum gehaald.</dd>
+            <dt>Deze periode</dt><dd>Hoeveel er sinds de laatste maandinleg is ingelegd.</dd>
+            <dt>🔁 Vaste inleg</dt><dd>De terugkerende overboekingen naar de beleggingsrekening, met het bedrag en de volgende datum. Nog niets ingepland? Tik op <span class="kbd">Vaste inleg plannen</span>: het formulier staat dan al op <i>Elke maand</i>, <i>Salaris</i> en de beleggingsrekening.</dd>
           </dl>
           <h3>Waarde bijwerken (koers)</h3>
           <p>Een belegging stijgt en daalt in waarde. Met <span class="kbd">📊 Waarde bijwerken</span> vul je de actuele waarde in volgens je bank of broker. Het verschil wordt geboekt als <i>waardeverandering</i> en telt <b>niet</b> mee als inleg.</p>
@@ -231,15 +230,24 @@
           <ol class="steps">
             <li><b>Omschrijving</b>: bijvoorbeeld “Bonus maart”. Laat je het leeg, dan wordt de soort gebruikt.</li>
             <li><b>Geplande datum</b> (optioneel): wanneer je het geld verwacht. Weet je het nog niet, laat het dan leeg.</li>
+            <li><b>Herhalen</b>: <i>Eenmalig</i>, of <i>Elke maand</i>, <i>Elk kwartaal</i>, <i>Elk half jaar</i> of <i>Elk jaar</i>. Bij herhalen is de datum de eerste keer, en kun je een <b>tot en met</b>-datum kiezen (leeg = blijft doorlopen).</li>
             <li><b>Waar komt het vandaan?</b> Kies <span class="kbd">💼 Van buiten</span> en de soort (salaris, bonus, vakantiegeld, 13e maand, teruggaaf Belastingdienst, verkoop/uitbetaling of overig), of <span class="kbd">🏦 Van rekening / potje</span> en welke.</li>
             <li><b>Waar gaat het naartoe?</b> Kies een rekening of potje en het bedrag. Met <span class="kbd">+ Nog een rekening of potje</span> verdeel je het over meerdere bestemmingen, bijvoorbeeld € 1.000 naar de belegging en € 500 naar vakantie. Kies <i>Te verdelen</i> als jullie het later samen willen verdelen.</li>
             <li>Tik op <span class="kbd">Plannen</span>.</li>
           </ol>
-          <p>Geplande bedragen tellen mee in de <b>fictieve stand</b> (het gearceerde deel van de balken).</p>
+          <p>Eenmalige geplande bedragen tellen mee in de <b>fictieve stand</b> (het gearceerde deel van de balken). Terugkerende overboekingen tellen daar niet in mee; die bepalen het tempo in de prognose van de beleggingsrekening.</p>
+          <h3>🔁 Terugkerende overboekingen</h3>
+          <p>Voor wat steeds terugkomt, zoals de vaste inleg op de beleggingsrekening van elke maand. Na <span class="kbd">✓ Ja, gedaan — toevoegen</span> blijft de planning staan en schuift de datum door naar de volgende keer. Zo komt de vraag <i>Is dit gedaan?</i> elke maand (of elk kwartaal, enz.) vanzelf terug.</p>
+          <ul>
+            <li>De dag blijft gelijk: gepland op de 31e wordt het in februari de 28e, en in maart weer de 31e.</li>
+            <li>Ben je een paar keer achter? Dan komt de vraag direct terug voor de volgende keer, tot je weer bij bent.</li>
+            <li>Na de <b>tot en met</b>-datum verdwijnt de planning na de laatste keer vanzelf.</li>
+            <li>Een keer per ongeluk op <i>gedaan</i> getikt? Draai de boeking terug in de Geschiedenis: de datum springt dan terug.</li>
+          </ul>
           <h3>Op de geplande datum: “Is dit gedaan?”</h3>
           <p>Vanaf de geplande datum staat bovenaan het dashboard een oranje vak met de vraag <b>Is dit gedaan?</b>, met waar het geld vandaan komt en waar het heen gaat.</p>
           <dl class="def">
-            <dt>✓ Ja, gedaan — toevoegen</dt><dd>De bedragen worden direct op de juiste rekeningen en potjes gezet (en bij “van rekening / potje” van de bron afgehaald). De planning verdwijnt en staat als boeking in de Geschiedenis.</dd>
+            <dt>✓ Ja, gedaan — toevoegen</dt><dd>De bedragen worden direct op de juiste rekeningen en potjes gezet (en bij “van rekening / potje” van de bron afgehaald). Een eenmalige planning verdwijnt; een terugkerende schuift door naar de volgende keer. De boeking staat in de Geschiedenis.</dd>
             <dt>Aanpassen</dt><dd>Kwam er een ander bedrag binnen, of moet het anders verdeeld worden? Pas het eerst aan en bevestig daarna.</dd>
             <dt>Nog niet</dt><dd>De vraag verdwijnt tot morgen (op dit apparaat). Het vak komt terug tot de planning is gedaan of verwijderd.</dd>
           </dl>
@@ -255,7 +263,7 @@
           <h3>Actiepunten</h3>
           <p>Een gedeelde takenlijst. Met <span class="kbd">+ Toevoegen</span> maak je een actiepunt met wie het doet en wanneer het klaar moet zijn. Vink het af als het gedaan is. Verlopen actiepunten worden rood.</p>
           <h3>Onze afspraken</h3>
-          <p>De spelregels die jullie samen hebben gemaakt. De eerste drie (maandbedrag, minimum belegging en prioriteit van de potjes) komen automatisch uit de instellingen. De rest pas je aan bij <a href="#instellingen">Instellingen → Extra afspraken</a>, één afspraak per regel.</p>
+          <p>De spelregels die jullie samen hebben gemaakt. De eerste regels (maandbedrag, vaste inleg belegging als die is ingepland, en prioriteit van de potjes) komen automatisch uit de instellingen en planningen. De rest pas je aan bij <a href="#instellingen">Instellingen → Extra afspraken</a>, één afspraak per regel.</p>
         </section>
 
         <!-- Geschiedenis -->
@@ -276,9 +284,8 @@
           <p>Tik rechtsboven op <span class="kbd">⚙️ Instellingen</span>. Wijzigingen gelden direct voor jullie allebei.</p>
           <dl class="def">
             <dt>Bedrag per maand &amp; dag</dt><dd>Hoeveel er elke maand bij <i>Te verdelen</i> komt, en op welke dag.</dd>
-            <dt>Minimaal naar belegging</dt><dd>Het afgesproken minimum per maand. Wordt gebruikt in het voorstel en de waarschuwingen.</dd>
             <dt>💶 Bedragen aanpassen</dt><dd>Hier kun je elk bedrag uit het dashboard overschrijven met een nieuwe waarde: elk saldo, <i>Te verdelen</i> en de bedragen van geplande overboekingen. Typ de nieuwe waarde, tik op <span class="kbd">Bedrag wijzigen</span> en bevestig met <span class="kbd">Ja, wijzigen</span> bij <i>Weet je het zeker?</i>. <b>Let op: de huidige waarde wordt overschreven.</b> Totalen, kleuren, prognoses en grafieken worden automatisch opnieuw berekend. Met <span class="kbd">↶ Terug naar vorige waarde</span> (ook met bevestiging) maak je de laatste wijziging ongedaan. Elke wijziging staat in de Geschiedenis.</dd>
-            <dt>🗓️ Geplande overboekingen</dt><dd>Plannen, aanpassen en verwijderen van overboekingen: bron (van buiten of van een rekening/potje), datum en één of meer bestemmingen. Zie <a href="#gepland">Geplande overboekingen</a>.</dd>
+            <dt>🗓️ Geplande overboekingen</dt><dd>Plannen, aanpassen en verwijderen van overboekingen: bron (van buiten of van een rekening/potje), datum, eenmalig of terugkerend, en één of meer bestemmingen. Zie <a href="#gepland">Geplande overboekingen</a>.</dd>
             <dt>Groen / oranje vanaf</dt><dd>De grenzen voor de <a href="#kleuren">kleuren</a>.</dd>
             <dt>Rekeningen &amp; potjes</dt><dd>Per potje: icoon, naam, soort doel, doelbedrag, richtbedrag per maand, prioriteit (lager = eerder) en toelichting. Met <span class="kbd">+ Nieuw potje</span> voeg je er een toe. Verwijderen kan alleen als het potje leeg is.</dd>
             <dt>Extra afspraken</dt><dd>Jullie spelregels, één per regel.</dd>

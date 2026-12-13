@@ -13,10 +13,10 @@ Een uitgebreide uitleg voor gebruikers staat in de app zelf: knop **❓ Hoe werk
 | Onderdeel | Wat het doet |
 |---|---|
 | **Te verdelen** | Op een vaste dag (standaard de 25e) komt het maandbedrag automatisch klaar te staan om te verdelen. |
-| **Verdelen** | Per rekening een bedrag kiezen met ± knoppen en snelknoppen. **✨ Voorstel volgens afspraken**: eerst het minimum naar de belegging, dan de potjes op prioriteit, en de rest naar de belegging. |
-| **Beleggingsrekening** | Stand ten opzichte van het doel, de fictieve stand na geplande overboekingen, een prognose, en de inleg deze periode ten opzichte van het minimum. |
+| **Verdelen** | Per rekening een bedrag kiezen met ± knoppen en snelknoppen. **✨ Voorstel volgens afspraken**: de potjes op prioriteit, en de rest naar de belegging. |
+| **Beleggingsrekening** | Stand ten opzichte van het doel, de fictieve stand na geplande overboekingen, een prognose op basis van de vaste inleg (terugkerende overboeking, los van het maandbedrag) en de inleg deze periode. |
 | **Spaarpotjes** | Kleurmarkering ten opzichte van het doel (groen, oranje, rood; instelbaar). Per potje: erbij, eraf, overboeken of de stand corrigeren. |
-| **Plannen, actiepunten, afspraken** | Geplande overboekingen (uitvoeren met één klik), to-do's en gemaakte afspraken. |
+| **Plannen, actiepunten, afspraken** | Geplande overboekingen, eenmalig of terugkerend (uitvoeren met één klik), to-do's en gemaakte afspraken. |
 | **Geschiedenis** | Elke boeking met wie hem deed. Elke boeking is terug te draaien. |
 | **Synchronisatie** | Wijzigingen zijn binnen een seconde zichtbaar op het andere apparaat. Offline gemaakte wijzigingen worden verstuurd zodra er weer verbinding is. |
 

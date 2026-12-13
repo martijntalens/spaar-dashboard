@@ -670,3 +670,10 @@ body.sandbox .brand-logo { background: var(--accent); }
   .sp-btns { width: 100%; }
   .sp-btns .btn:first-child { flex: 1; }
 }
+
+/* Terugkerende planningen en vaste inleg */
+.repeat-tag { display: inline-block; font-size: 12px; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 1px 8px; margin-right: 4px; }
+.fixed-inleg { margin: 8px 0 14px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2, color-mix(in srgb, var(--text-primary) 4%, transparent)); font-size: 13px; }
+.fixed-inleg .k { font-weight: 600; color: var(--text-secondary); margin-bottom: 4px; }
+.fixed-inleg .v { color: var(--text-primary); }
+.linkbtn { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); text-decoration: underline; cursor: pointer; }

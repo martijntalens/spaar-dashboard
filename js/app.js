@@ -115,8 +115,28 @@
     q.from = q.source.type === 'account' ? q.source.id : null;
     q.amount = sum(q.splits, (x) => x.amount);
     q.to = q.splits[0]?.to || UN;
+    q.repeat = REPEATS[q.repeat] && q.date ? q.repeat : null;
+    q.until = q.repeat && q.until ? q.until : null;
+    q.anchorDay = q.repeat ? (q.anchorDay || Number(q.date.slice(8, 10))) : null;
     return q;
   }
+
+  /** Terugkerende planningen: interval in maanden */
+  const REPEATS = { month: { m: 1, label: 'Elke maand' }, quarter: { m: 3, label: 'Elk kwartaal' }, halfyear: { m: 6, label: 'Elk half jaar' }, year: { m: 12, label: 'Elk jaar' } };
+  /** Volgende datum na p.date; dag blijft gelijk aan de eerste keer (31 jan → 28 feb → 31 mrt). null als 'tot en met' voorbij is. */
+  function nextOccurrence(p) {
+    if (!p.repeat || !p.date) return null;
+    const [y, m] = p.date.split('-').map(Number);
+    const n = new Date(y, m - 1 + REPEATS[p.repeat].m, 1, 12);
+    const dim = new Date(n.getFullYear(), n.getMonth() + 1, 0).getDate();
+    n.setDate(Math.min(p.anchorDay || 1, dim));
+    const next = iso(n);
+    return p.until && next > p.until ? null : next;
+  }
+  /** Gemiddeld bedrag per maand dat terugkerende planningen naar een rekening brengen */
+  const recurringPerMonth = (id) => sum(state.pending.filter((p) => p.repeat), (p) =>
+    (sum(p.splits.filter((x) => x.to === id), (x) => x.amount) - (p.from === id ? p.amount : 0)) / REPEATS[p.repeat].m);
+  const repeatText = (p) => (p.repeat ? `${REPEATS[p.repeat].label}${p.until ? ` t/m ${fmtDate(p.until)}` : ''}` : '');
 
   /* ==========================================================================
      Logboek: elke wijziging is een gebeurtenis; de stand = alle gebeurtenissen
@@ -148,7 +168,11 @@
         if (!e || s.log.some((x) => x.id === e.id)) return s;
         applyEntry(s, e, 1);
         s.log.unshift(e);
-        if (e.pendingRestore) s.pending = s.pending.filter((x) => x.id !== e.pendingRestore.id);
+        if (e.pendingRestore) {
+          const i = s.pending.findIndex((x) => x.id === e.pendingRestore.id);
+          if (i >= 0 && e.pendingNext) s.pending[i] = normalizePending({ ...s.pending[i], date: e.pendingNext });
+          else if (i >= 0) s.pending.splice(i, 1);
+        }
         if (e.type === 'credit' && e.month && (!s.lastCreditMonth || e.month > s.lastCreditMonth)) s.lastCreditMonth = e.month;
         return s;
       }
@@ -158,7 +182,11 @@
         applyEntry(s, e, -1);
         e.undone = true;
         e.undoneBy = p.who || '';
-        if (e.pendingRestore && !s.pending.some((x) => x.id === e.pendingRestore.id)) s.pending.push(normalizePending(e.pendingRestore));
+        if (e.pendingRestore) {
+          const i = s.pending.findIndex((x) => x.id === e.pendingRestore.id);
+          if (i < 0) s.pending.push(normalizePending(e.pendingRestore));
+          else if (e.pendingNext) s.pending[i] = normalizePending({ ...s.pending[i], date: e.pendingRestore.date });
+        }
         return s;
       }
       case 'pending.add': if (p.item && !s.pending.some((x) => x.id === p.item.id)) s.pending.push(normalizePending(p.item)); return s;
@@ -281,7 +309,7 @@
   }
 
   /** Effect van geplande overboekingen op een rekening (fictieve stand) */
-  const pendingFor = (id) => sum(state.pending, (p) => sum(p.splits.filter((x) => x.to === id), (x) => x.amount) - (p.from === id ? p.amount : 0));
+  const pendingFor = (id) => sum(state.pending.filter((p) => !p.repeat), (p) => sum(p.splits.filter((x) => x.to === id), (x) => x.amount) - (p.from === id ? p.amount : 0));
   const destName = (id) => (id === UN ? 'Te verdelen' : acc(id)?.name || 'onbekend');
   const sourceLabel = (p) => (p.source?.type === 'account' ? acc(p.source.id)?.name || 'onbekend' : `Van buiten (${p.source?.kind || 'Overig'})`);
   const splitsText = (p) => p.splits.map((x) => `${eur(x.amount)} naar ${destName(x.to)}`).join(', ');
@@ -591,7 +619,8 @@
     $('.wrap').inert = false;
   }
 
-  /** Voorstel volgens de afspraken: minimum belegging → potjes op prioriteit → rest belegging */
+  /** Voorstel volgens de afspraken: potjes op prioriteit → rest belegging.
+      (De vaste inleg op de beleggingsrekening komt niet uit het maandbedrag.) */
   function suggest(avail) {
     const d = {};
     const give = (id, amt) => {
@@ -601,7 +630,6 @@
       avail = r2(avail - amt);
     };
     const inv = investAcc();
-    give(inv.id, state.settings.minInvest - addedThisPeriod(inv.id));
     for (const p of pots()) {
       const already = addedThisPeriod(p.id);
       if (hasTarget(p)) {
@@ -739,7 +767,7 @@
       out.push(`<div class="banner plan-banner">
         <span style="font-size:20px" aria-hidden="true">⏰</span>
         <div class="grow">
-          <b>Is dit gedaan?</b> ${esc(p.label)} · <b class="num">${eur(p.amount)}</b> · gepland op ${fmtDate(p.date)}${late}
+          <b>Is dit gedaan?</b> ${esc(p.label)} · <b class="num">${eur(p.amount)}</b> · gepland op ${fmtDate(p.date)}${late}${p.repeat ? ` · 🔁 ${esc(REPEATS[p.repeat].label.toLowerCase())}` : ''}
           <div class="plan-flow">${esc(sourceLabel(p))} → ${esc(splitsText(p))}</div>
         </div>
         <div class="plan-btns">
@@ -773,7 +801,7 @@
   function renderStats() {
     const t = totals();
     const inv = investAcc();
-    const fict = r2(t.all + sum(state.pending, (p) => (p.from ? 0 : p.amount)));
+    const fict = r2(t.all + sum(state.pending, (p) => (p.from || p.repeat ? 0 : p.amount)));
     $('#stat-total').innerHTML = `
       <div class="label">Totaal gespaard &amp; belegd</div>
       <div class="big num">${eur(t.all)}</div>
@@ -785,15 +813,13 @@
 
     const next = nextCreditDate();
     const days = dayDiff(today(), next);
-    const min = state.settings.minInvest;
-    const done = addedThisPeriod(inv.id);
+    const fixed = r2(recurringPerMonth(inv.id));
     $('#stat-next').innerHTML = `
       <div class="label">Volgende maandinleg</div>
       <div class="countdown"><span class="days num">${days}</span><span>${days === 1 ? 'dag' : 'dagen'}</span></div>
       <div class="meta" style="margin-bottom:8px">${DAYS[next.getDay()]} ${next.getDate()} ${MONTHS[next.getMonth()]} · <b class="num">${eur(state.settings.monthlyAmount)}</b></div>
-      <div class="row"><span>Minimaal naar belegging</span><span class="num">${eur(min)} <span style="color:var(--text-muted)">(${eur(min / 2)} p.p.)</span></span></div>
-      <div class="row"><span>Deze periode al belegd</span><span class="num">${eur(done)} ${done >= min ? '✓' : ''}</span></div>
-      <div class="row"><span>Vrij na minimum</span><span class="num">${eur(Math.max(0, state.settings.monthlyAmount - min))}</span></div>`;
+      <div class="row"><span>Helemaal vrij te verdelen</span><span class="num">${eur(state.settings.monthlyAmount)}</span></div>
+      <div class="row"><span>Vaste inleg belegging (apart)</span><span class="num">${fixed > 0 ? eur(fixed) + ' p/m' : '—'}</span></div>`;
   }
 
   function monthsToGoal(need, perMonth) {
@@ -814,13 +840,11 @@
     const pf = clamp((fict / a.target) * 100, 0, 100);
     const need = Math.max(0, a.target - a.balance);
     const needF = Math.max(0, a.target - fict);
-    const min = state.settings.minInvest;
-    const eta = monthsToGoal(need, min);
-    const etaF = monthsToGoal(needF, min);
+    const fixed = r2(recurringPerMonth(a.id));
+    const eta = monthsToGoal(need, fixed);
+    const etaF = monthsToGoal(needF, fixed);
     const done = addedThisPeriod(a.id);
-    const pd = clamp((done / min) * 100, 0, 100);
-    const pdKey = done >= min ? 'good' : done >= min * state.settings.warn / 100 ? 'warning' : 'critical';
-    const pdSt = { key: pdKey, icon: pdKey === 'good' ? '✓' : pdKey === 'warning' ? '!' : '✕', label: done >= min ? 'Minimum gehaald' : `Nog ${eur(min - done)}` };
+    const plans = state.pending.filter((p) => p.repeat && p.splits.some((x) => x.to === a.id));
 
     $('#invest').innerHTML = `
       <div class="invest" style="--status-color:var(--${st.key === 'neutral' ? 'accent' : st.key})">
@@ -842,19 +866,19 @@
           </div>
           <div class="facts">
             <div class="fact"><div class="k">Nog nodig tot doel</div><div class="v num">${eur(need)}</div></div>
-            <div class="fact"><div class="k">Doel bereikt bij ${eur(min)} p/m</div><div class="v">${eta.text}</div></div>
+            <div class="fact"><div class="k">${fixed > 0 ? `Doel bereikt bij vaste inleg ${eur(fixed)} p/m` : 'Doel bereikt bij vaste inleg'}</div><div class="v">${fixed > 0 ? eta.text : '<span style="font-size:13px;font-weight:400;color:var(--text-secondary)">Plan een terugkerende overboeking</span>'}</div></div>
             <div class="fact"><div class="k">Incl. geplande overboekingen</div><div class="v">${etaF.text}</div></div>
           </div>
           ${a.note ? `<div class="note-line">ℹ️ ${esc(a.note)}</div>` : ''}
         </div>
         <aside class="side">
           <h3>Deze periode (sinds ${fmtDate(periodStart())})</h3>
-          <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px">
-            <span class="num" style="font-size:22px;font-weight:700">${eur(done)}</span>
-            <span style="font-size:13px;color:var(--text-secondary)">min. ${eur(min)}</span>
+          <div style="margin-bottom:6px"><span class="num" style="font-size:22px;font-weight:700">${eur(done)}</span> <span style="font-size:13px;color:var(--text-secondary)">ingelegd</span></div>
+          <div class="fixed-inleg">
+            <div class="k">🔁 Vaste inleg (los van het maandbedrag)</div>
+            ${plans.length ? plans.map((p) => `<div class="v"><span class="num">${eur(sum(p.splits.filter((x) => x.to === a.id), (x) => x.amount))}</span> · ${esc(REPEATS[p.repeat].label.toLowerCase())} · volgende ${fmtDate(p.date)}</div>`).join('')
+              : '<div class="v">Nog niet ingepland. <button class="linkbtn" data-action="add-pending" data-repeat="month">Vaste inleg plannen</button></div>'}
           </div>
-          <div class="progress" style="--status-color:var(--${pdKey})"><div class="fill" style="width:${pd}%"></div></div>
-          <div style="margin:8px 0 14px">${pill(pdSt)}</div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
             <button class="btn btn-sm" data-action="open-amount" data-id="${a.id}" data-tab="in">＋ Erbij</button>
             <button class="btn btn-sm" data-action="open-amount" data-id="${a.id}" data-tab="out">− Eraf</button>
@@ -1062,9 +1086,10 @@
   /* ---------- plannen, actiepunten, afspraken ---------- */
   function pendingWhen(p) {
     const t = iso(today());
+    const rep = p.repeat ? `<span class="repeat-tag">🔁 ${esc(repeatText(p))}</span> ` : '';
     if (!p.date) return 'Datum nog open';
-    if (p.date <= t) return `<b style="color:var(--warning-ink)">Gepland op ${fmtDate(p.date)} · is dit gedaan?</b>`;
-    return `Gepland op ${fmtDate(p.date, true)}`;
+    if (p.date <= t) return `${rep}<b style="color:var(--warning-ink)">${p.repeat ? 'Deze keer' : 'Gepland op'} ${fmtDate(p.date)} · is dit gedaan?</b>`;
+    return `${rep}${p.repeat ? 'Volgende keer' : 'Gepland op'} ${fmtDate(p.date, true)}`;
   }
   function renderPending() {
     const items = state.pending.slice().sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
@@ -1083,7 +1108,7 @@
           </div>
         </div>
         <span class="amt num">${eur(p.amount)}</span>
-      </li>`).join('') + `<li><div class="grow s">Fictieve stand beleggingsrekening na alle plannen</div><span class="amt num">${eur(inv.balance + pendingFor(inv.id))}</span></li>`
+      </li>`).join('') + `<li><div class="grow s">Fictieve stand beleggingsrekening na eenmalige plannen</div><span class="amt num">${eur(inv.balance + pendingFor(inv.id))}</span></li>`
       : '<li><span class="s">Geen geplande overboekingen.</span></li>';
   }
 
@@ -1106,7 +1131,7 @@
     const prio = pots().map((p) => p.name.toLowerCase()).join(' → ');
     const rules = [
       `Elke ${s.creditDay}e komt ${eur(s.monthlyAmount)} op de spaarrekening; die verdelen we samen (per maand of per twee maanden).`,
-      `Minimaal ${eur(s.minInvest)} per maand (${eur(s.minInvest / 2)} p.p.) naar de beleggingsrekening.`,
+      ...(recurringPerMonth(investAcc().id) > 0 ? [`Vaste inleg beleggingsrekening: ${eur(recurringPerMonth(investAcc().id))} per maand, los van het maandbedrag.`] : []),
       `Prioriteit potjes: ${prio}.`,
       ...state.rules,
     ];
@@ -1180,8 +1205,6 @@
     const used = sum(Object.values(draft));
     const left = r2(total - used);
     const inv = investAcc();
-    const invTotal = addedThisPeriod(inv.id) + (draft[inv.id] || 0);
-    const min = state.settings.minInvest;
     const segs = ordered().filter((a) => draft[a.id] > 0);
     $('#dist-summary').innerHTML = `
       <div class="nums">
@@ -1198,7 +1221,6 @@
         <button class="chip" data-action="d-clear">Alles op 0</button>
       </div>
       ${left < 0 ? `<div class="hint err" style="margin-top:8px">Je verdeelt ${eur(-left)} meer dan er beschikbaar is.</div>` : ''}
-      ${invTotal < min ? `<div class="hint warn" style="margin-top:8px">⚠ Afspraak: minimaal ${eur(min)} per maand naar de beleggingsrekening (nu ${eur(invTotal)} deze periode).</div>` : ''}
       ${left > 0 && used > 0 ? `<div class="hint" style="margin-top:8px">${eur(left)} blijft staan om later te verdelen.</div>` : ''}`;
 
     for (const row of $$('.dist-row')) {
@@ -1220,7 +1242,6 @@
       $('[data-ctx]', row).innerHTML = ctx;
 
       const q = [];
-      if (a.kind === 'invest') q.push([`Minimum ${eur(min)}`, Math.max(0, min - addedThisPeriod(a.id))]);
       if (hasTarget(a) && a.targetType !== 'goal') {
         const need = r2(a.target - a.balance);
         if (need > 0) q.push([`Tot ${a.targetType === 'min' ? 'minimum' : a.targetType === 'cap' ? 'dak' : 'max'} ${eur(need)}`, need]);
@@ -1429,16 +1450,23 @@
   }
 
   /** Formulier voor een nieuwe of bestaande planning (id = bestaande) */
-  function openPendingForm(id) {
+  function openPendingForm(id, preset = {}) {
     const ex = id ? state.pending.find((x) => x.id === id) : null;
-    const src = ex?.source || { type: 'extern', kind: 'Overig' };
+    const rep = ex ? ex.repeat || '' : preset.repeat || '';
+    const src = ex?.source || { type: 'extern', kind: preset.kind || 'Overig' };
     const splits = ex?.splits?.length ? ex.splits : [{ to: investAcc().id, amount: '' }];
     openSimple(`
       <div class="modal-head"><h2>${ex ? 'Planning aanpassen' : 'Overboeking plannen'}</h2><button class="btn btn-ghost btn-icon" data-action="close" aria-label="Sluiten">✕</button></div>
       <div class="modal-body">
-        <div class="field"><label for="p-label">Omschrijving</label><input class="input" id="p-label" value="${esc(ex?.label || '')}" placeholder="bijv. Bonus maart"></div>
-        <div class="field"><label for="p-date">Geplande datum (optioneel)</label><input class="input" type="date" id="p-date" value="${esc(ex?.date || '')}">
+        <div class="field"><label for="p-label">Omschrijving</label><input class="input" id="p-label" value="${esc(ex?.label || preset.label || '')}" placeholder="bijv. Bonus maart"></div>
+        <div class="field"><label for="p-date">Geplande datum (optioneel)</label><input class="input" type="date" id="p-date" value="${esc(ex?.date || (rep ? iso(nextCreditDate()) : ''))}">
           <div class="hint">Op en na deze datum vraagt het dashboard: <i>“Is dit gedaan?”</i></div></div>
+        <div class="row2">
+          <div class="field"><label for="p-repeat">Herhalen</label>
+            <select class="input" id="p-repeat"><option value="">Eenmalig</option>${Object.entries(REPEATS).map(([k, v]) => `<option value="${k}" ${k === rep ? 'selected' : ''}>${v.label}</option>`).join('')}</select></div>
+          <div class="field" id="p-until-f"><label for="p-until">Tot en met (optioneel)</label><input class="input" type="date" id="p-until" value="${esc(ex?.until || '')}"></div>
+        </div>
+        <div class="hint" id="p-repeat-hint" style="margin:-6px 0 14px"></div>
 
         <div class="field"><span class="lbl">Waar komt het geld vandaan?</span>
           <div class="seg-ctl" id="p-srctype" style="margin-bottom:8px">
@@ -1467,7 +1495,8 @@
     () => {
       const f = readPendingForm();
       if (f.error) { toast(f.error); return false; }
-      const item = { id: ex?.id || uid(), label: f.label, date: f.date, source: f.source, splits: f.splits, note: f.note };
+      const item = { id: ex?.id || uid(), label: f.label, date: f.date, source: f.source, splits: f.splits, note: f.note, repeat: f.repeat, until: f.until };
+      if (ex?.repeat && f.repeat && ex.date === f.date) item.anchorDay = ex.anchorDay;
       dispatch(ex ? 'pending.update' : 'pending.add', { item });
       if (ex) localStorage.removeItem(snoozeKey(ex.id));
       render();
@@ -1478,6 +1507,11 @@
 
     const dlg = $('#dlg-simple');
     const update = () => {
+      const r = $('#p-repeat').value;
+      $('#p-until-f').hidden = !r;
+      $('#p-repeat-hint').innerHTML = r
+        ? `Na <b>Gedaan</b> schuift de planning door naar de volgende keer (${REPEATS[r].label.toLowerCase()}). Terugkerende bedragen tellen niet mee in de fictieve stand.`
+        : '';
       const isExt = $('#p-srctype [aria-pressed="true"]').dataset.v === 'extern';
       $('#p-src-extern').hidden = !isExt;
       $('#p-src-account').hidden = isExt;
@@ -1504,6 +1538,10 @@
       update();
     });
     $('#p-from').addEventListener('change', update);
+    $('#p-repeat').addEventListener('change', () => {
+      if ($('#p-repeat').value && !$('#p-date').value) $('#p-date').value = iso(nextCreditDate());
+      update();
+    });
     $('#p-add-split').addEventListener('click', () => {
       $('#p-splits').insertAdjacentHTML('beforeend', splitRow(UN, ''));
       update();
@@ -1532,7 +1570,12 @@
     if (!splits.length) return { error: 'Vul minstens één bedrag in.' };
     if (!isExt && splits.some((x) => x.to === source.id)) return { error: 'Van en naar zijn hetzelfde.' };
     const label = $('#p-label').value.trim() || (isExt ? source.kind : `${acc(source.id)?.name} → ${destName(splits[0].to)}`);
-    return { label, date: $('#p-date').value || null, source, splits, note: $('#p-note').value.trim() };
+    const date = $('#p-date').value || null;
+    const repeat = $('#p-repeat').value || null;
+    const until = repeat ? $('#p-until').value || null : null;
+    if (repeat && !date) return { error: 'Een terugkerende overboeking heeft een (eerste) datum nodig.' };
+    if (until && until < date) return { error: '“Tot en met” ligt vóór de eerste datum.' };
+    return { label, date, source, splits, note: $('#p-note').value.trim(), repeat, until };
   }
 
   /** Planning uitvoeren: bedragen direct op de juiste rekeningen/potjes zetten */
@@ -1549,12 +1592,13 @@
     }
     if (from) deltas[from.id] = r2((deltas[from.id] || 0) - p.amount);
     const note = [from ? '' : `Van buiten: ${p.source?.kind || 'Overig'}`, p.note].filter(Boolean).join(' · ');
-    const e = record({ type: from ? 'transfer' : 'deposit', title: p.label, note, deltas, unalloc, pendingRestore: clone(p) });
+    const next = nextOccurrence(p);
+    const e = record({ type: from ? 'transfer' : 'deposit', title: p.label, note, deltas, unalloc, pendingRestore: clone(p), ...(next ? { pendingNext: next } : {}) });
     localStorage.removeItem(snoozeKey(p.id));
     render();
     if ($('#dlg-settings').open) { renderSettingsPending(); renderOverrides(); }
     if (!e) return;
-    toast(`${p.label}: ${eur(p.amount)} toegevoegd`, e.id);
+    toast(`${p.label}: ${eur(p.amount)} toegevoegd${next ? ` · volgende keer ${fmtDate(next)}` : ''}`, e.id);
   }
 
   /** Lijst met planningen in Instellingen */
@@ -1619,10 +1663,7 @@
           <div class="field"><label for="s-amount">Bedrag per maand</label><div class="money"><input class="input num" id="s-amount" inputmode="decimal" value="${s.monthlyAmount}"></div></div>
           <div class="field"><label for="s-day">Dag van de maand</label><input class="input num" id="s-day" type="number" min="1" max="31" value="${s.creditDay}"></div>
         </div>
-        <div class="row2">
-          <div class="field"><label for="s-min">Minimaal naar belegging p/m</label><div class="money"><input class="input num" id="s-min" inputmode="decimal" value="${s.minInvest}"></div></div>
-          <div class="field"></div>
-        </div>
+        <div class="hint" style="margin:-6px 0 14px">Dit bedrag wordt helemaal vrij verdeeld. Een vaste inleg op de beleggingsrekening (los van dit bedrag) plan je als <b>terugkerende overboeking</b> hieronder.</div>
         <div class="row2">
           <div class="field"><label for="s-good">Groen vanaf (% van doel)</label><input class="input num" id="s-good" type="number" min="1" max="100" value="${s.good}"></div>
           <div class="field"><label for="s-warn">Oranje vanaf (% van doel)</label><input class="input num" id="s-warn" type="number" min="0" max="100" value="${s.warn}"></div>
@@ -1702,7 +1743,7 @@
     const settings = {
       monthlyAmount: parseAmount($('#s-amount').value) || s.monthlyAmount,
       creditDay: clamp(parseInt($('#s-day').value, 10) || 25, 1, 31),
-      minInvest: parseAmount($('#s-min').value),
+      minInvest: 0,
       good,
       warn: clamp(parseInt($('#s-warn').value, 10) || 50, 0, good),
     };
@@ -1917,7 +1958,7 @@
     'open-distribute': () => openDistribute(),
     'open-extra': () => openExtra(),
     'open-settings': () => openSettings(),
-    'add-pending': () => openPendingForm(),
+    'add-pending': (el) => openPendingForm(null, el?.dataset?.repeat ? { repeat: el.dataset.repeat, label: 'Vaste inleg belegging', kind: 'Salaris' } : {}),
     's-add-pending': () => openPendingForm(),
     'add-todo': () => openTodoForm(),
     'logout': () => logout(),
