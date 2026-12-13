@@ -143,6 +143,11 @@
       }
       case 'pending.add': if (p.item) s.pending.push(p.item); return s;
       case 'pending.remove': s.pending = s.pending.filter((x) => x.id !== p.id); return s;
+      case 'pending.amount': {
+        const it = s.pending.find((x) => x.id === p.id);
+        if (it) { it.amount = r2(p.amount); it.prevAmount = p.prev == null ? null : r2(p.prev); it.changedBy = p.who || ''; it.changedAt = p.date || ''; }
+        return s;
+      }
       case 'todo.add': if (p.item) s.todos.push(p.item); return s;
       case 'todo.set': { const t = s.todos.find((x) => x.id === p.id); if (t) t.done = !!p.done; return s; }
       case 'todo.remove': s.todos = s.todos.filter((x) => x.id !== p.id); return s;
@@ -405,6 +410,7 @@
     persistLocal();
     render();
     if ($('#dlg-distribute').open) updateDist(false);
+    if ($('#dlg-settings').open && !$$('[data-ov-input]').some((i) => i.value)) renderOverrides();
     const mine = String(row.created_by || '').toLowerCase() === me.email;
     const isCredit = row.type === 'booking' && row.payload?.entry?.type === 'credit';
     if (isCredit && !freshCredits.some((e) => e.id === row.id)) { freshCredits.push(row.payload.entry); renderBanner(); }
@@ -1439,7 +1445,7 @@
         </div>
         <div class="row2">
           <div class="field"><label for="s-min">Minimaal naar belegging p/m</label><div class="money"><input class="input num" id="s-min" inputmode="decimal" value="${s.minInvest}"></div></div>
-          <div class="field"><label for="s-un">Te verdelen (correctie)</label><div class="money"><input class="input num" id="s-un" inputmode="decimal" value="${state.unallocated}"></div></div>
+          <div class="field"></div>
         </div>
         <div class="row2">
           <div class="field"><label for="s-good">Groen vanaf (% van doel)</label><input class="input num" id="s-good" type="number" min="1" max="100" value="${s.good}"></div>
@@ -1450,6 +1456,13 @@
           <div class="field"><label for="s-p1">Naam 1</label><input class="input" id="s-p1" value="${esc(s.people[0])}"></div>
           <div class="field"><label for="s-p2">Naam 2</label><input class="input" id="s-p2" value="${esc(s.people[1])}"></div>
         </div>`}
+
+        <h3 style="font-size:14px;margin:18px 0 6px" id="s-amounts-title">💶 Bedragen aanpassen</h3>
+        <div class="ov-warn">
+          <span aria-hidden="true">⚠️</span>
+          <div><b>Let op: een nieuw bedrag overschrijft de huidige waarde.</b> Gebruik dit als een saldo niet klopt met de bank. Totalen, kleuren, prognoses en grafieken worden automatisch opnieuw berekend. Een wijziging wordt direct doorgevoerd (ook zonder op Opslaan te klikken)${SYNC ? ' en is meteen zichtbaar voor jullie allebei' : ''}. Met <b>↶ Terug naar vorige waarde</b> maak je hem ongedaan.</div>
+        </div>
+        <div id="s-amounts"></div>
 
         <h3 style="font-size:14px;margin:18px 0 6px">Rekeningen &amp; potjes</h3>
         <div class="hint" style="margin-bottom:8px">Richtbedrag p/m: bij potjes zonder dak het vaste bedrag per maand; bij potjes met dak het maximum om per maand aan te vullen (0 = in één keer). Prioriteit: lager = eerder.</div>
@@ -1497,6 +1510,7 @@
       </div>
       <div class="modal-foot"><span></span><div style="display:flex;gap:8px"><button class="btn" data-action="close">Annuleren</button><button class="btn btn-primary" data-action="s-save">Opslaan</button></div></div>`;
     $('#dlg-settings').showModal();
+    renderOverrides();
   }
 
   /** Leest het instellingenformulier uit (zonder iets op te slaan) */
@@ -1523,12 +1537,121 @@
       return m;
     }).filter(Boolean);
     const rules = $('#s-rules').value.split('\n').map((x) => x.trim()).filter(Boolean);
-    return { settings, accounts, rules, un: parseAmount($('#s-un').value) };
+    return { settings, accounts, rules };
   }
+  /* ---------- bedragen handmatig aanpassen (in Instellingen) ---------- */
+  /** Alle bedragen die je kunt overschrijven, met huidige waarde en eventuele vorige waarde */
+  function overrideRows() {
+    const rows = ordered().map((a) => {
+      const last = state.log.find((e) => e.type === 'correct' && !e.undone && e.deltas && e.deltas[a.id]);
+      return { key: `acc:${a.id}`, group: 'Rekeningen & potjes', emoji: a.emoji, name: a.name, current: a.balance,
+        prev: last ? r2(a.balance - last.deltas[a.id]) : null, lastId: last?.id, lastInfo: last ? `${fmtDate(last.date)} door ${last.who}` : '' };
+    });
+    const lastUn = state.log.find((e) => e.type === 'correct' && !e.undone && e.unalloc);
+    rows.push({ key: 'un', group: 'Rekeningen & potjes', emoji: '💶', name: 'Te verdelen', current: state.unallocated,
+      prev: lastUn ? r2(state.unallocated - lastUn.unalloc) : null, lastId: lastUn?.id, lastInfo: lastUn ? `${fmtDate(lastUn.date)} door ${lastUn.who}` : '' });
+    for (const p of state.pending) {
+      rows.push({ key: `pend:${p.id}`, group: 'Geplande overboekingen', emoji: '🗓️', name: p.label, current: p.amount,
+        prev: p.prevAmount ?? null, lastInfo: p.changedAt ? `${fmtDate(p.changedAt)} door ${p.changedBy}` : '' });
+    }
+    return rows;
+  }
+
+  function renderOverrides() {
+    const host = $('#s-amounts');
+    if (!host) return;
+    let group = '';
+    host.innerHTML = overrideRows().map((r) => {
+      const head = r.group !== group ? `<div class="ov-group">${esc(r.group)}</div>` : '';
+      group = r.group;
+      return `${head}
+        <div class="ov-row" data-key="${esc(r.key)}">
+          <div class="ov-name"><span aria-hidden="true">${esc(r.emoji)}</span> <b>${esc(r.name)}</b><span class="ov-now">Huidige waarde: <b class="num">${eur(r.current)}</b></span></div>
+          <div class="ov-ctrl">
+            <div class="money"><input class="input num" data-ov-input inputmode="decimal" placeholder="Nieuwe waarde" aria-label="Nieuwe waarde voor ${esc(r.name)}"></div>
+            <button class="btn btn-sm" data-action="ov-ask" disabled>Bedrag wijzigen</button>
+          </div>
+          ${r.prev !== null ? `
+          <div class="ov-prev">
+            <span class="hint">Laatst handmatig gewijzigd ${esc(r.lastInfo)} · vorige waarde <b class="num">${eur(r.prev)}</b></span>
+            <button class="btn btn-sm btn-ghost" data-action="ov-restore-ask">↶ Terug naar vorige waarde</button>
+          </div>` : ''}
+          <div class="ov-confirm" hidden></div>
+        </div>`;
+    }).join('');
+  }
+
+  const ovRow = (el) => el.closest('.ov-row');
+  const ovFind = (key) => overrideRows().find((r) => r.key === key);
+
+  function ovAsk(el) {
+    const row = ovRow(el);
+    const r = ovFind(row.dataset.key);
+    const input = $('[data-ov-input]', row);
+    const v = parseAmount(input.value);
+    if (!r || input.value.trim() === '' || v === r.current) return;
+    if (v < 0) { toast('Een bedrag kan niet negatief zijn.'); return; }
+    input.disabled = true;
+    $('[data-action="ov-ask"]', row).disabled = true;
+    const box = $('.ov-confirm', row);
+    box.dataset.mode = 'set';
+    box.dataset.value = String(v);
+    box.innerHTML = `
+      <div><b>Weet je het zeker?</b> Het huidige bedrag van <b class="num">${eur(r.current)}</b> wordt overschreven door <b class="num">${eur(v)}</b> (${signed(r2(v - r.current))}).</div>
+      <div class="ov-confirm-btns"><button class="btn btn-sm" data-action="ov-no">Nee, annuleren</button><button class="btn btn-sm btn-danger" data-action="ov-yes">Ja, wijzigen</button></div>`;
+    box.hidden = false;
+    $('[data-action="ov-yes"]', box).focus();
+  }
+  function ovRestoreAsk(el) {
+    const row = ovRow(el);
+    const r = ovFind(row.dataset.key);
+    if (!r || r.prev === null) return;
+    const box = $('.ov-confirm', row);
+    box.dataset.mode = 'restore';
+    box.innerHTML = `
+      <div><b>Weet je het zeker?</b> <b>${esc(r.name)}</b> gaat terug van <b class="num">${eur(r.current)}</b> naar de vorige waarde <b class="num">${eur(r.prev)}</b>.</div>
+      <div class="ov-confirm-btns"><button class="btn btn-sm" data-action="ov-no">Nee, annuleren</button><button class="btn btn-sm btn-danger" data-action="ov-yes">Ja, terugzetten</button></div>`;
+    box.hidden = false;
+  }
+  function ovNo(el) {
+    const row = ovRow(el);
+    $('.ov-confirm', row).hidden = true;
+    const input = $('[data-ov-input]', row);
+    input.disabled = false;
+    $('[data-action="ov-ask"]', row).disabled = input.value.trim() === '';
+    input.focus();
+  }
+  function ovYes(el) {
+    const row = ovRow(el);
+    const box = $('.ov-confirm', row);
+    const r = ovFind(row.dataset.key);
+    if (!r) { renderOverrides(); return; }
+    const [kind, id] = r.key.split(':');
+    if (box.dataset.mode === 'restore') {
+      if (kind === 'pend') dispatch('pending.amount', { id, amount: r.prev, prev: null, who: currentName(), date: iso(today()) });
+      else if (r.lastId) dispatch('undo', { id: r.lastId, who: currentName() });
+      render(); renderOverrides();
+      toast(`${r.name} teruggezet naar ${eur(r.prev)}`);
+      return;
+    }
+    const v = r2(Number(box.dataset.value));
+    const note = `Handmatig gewijzigd van ${eur(r.current)} naar ${eur(v)}.`;
+    let e = null;
+    if (kind === 'acc') {
+      const a = acc(id);
+      e = record({ type: 'correct', manual: true, title: `${a.name}: bedrag gewijzigd`, note, deltas: { [id]: r2(v - r.current) } });
+    } else if (kind === 'un') {
+      e = record({ type: 'correct', manual: true, title: 'Te verdelen: bedrag gewijzigd', note, unalloc: r2(v - r.current) });
+    } else if (kind === 'pend') {
+      dispatch('pending.amount', { id, amount: v, prev: r.current, who: currentName(), date: iso(today()) });
+    }
+    render(); renderOverrides();
+    toast(`${r.name}: nu ${eur(v)}`, e?.id);
+  }
+
   function saveSettings(keepOpen = false) {
     const f = readSettingsForm();
     dispatch('config', { settings: f.settings, accounts: f.accounts, rules: f.rules });
-    if (f.un !== state.unallocated) record({ type: 'correct', title: 'Correctie te verdelen', unalloc: r2(f.un - state.unallocated) });
     if (!keepOpen) { $('#dlg-settings').close(); toast('Instellingen opgeslagen'); }
     render();
   }
@@ -1618,6 +1741,10 @@
     'open-sandbox': () => openSandbox(),
     'leave-sandbox': () => { location.href = location.pathname; },
     'sandbox-restart': () => restartSandbox(),
+    'ov-ask': (el) => ovAsk(el),
+    'ov-restore-ask': (el) => ovRestoreAsk(el),
+    'ov-no': (el) => ovNo(el),
+    'ov-yes': (el) => ovYes(el),
     'toggle-note': (el) => el.classList.toggle('open'),
     'dismiss-banner': () => { const c = state.log.find((e) => e.type === 'credit' && !e.undone); if (c) localStorage.setItem(K.dismissed, c.id); renderBanner(); },
     'init-empty': () => {
@@ -1686,6 +1813,10 @@
     const t = ev.target;
     if (t.matches('[data-d-input]')) { draft[t.dataset.dInput] = Math.max(0, parseAmount(t.value)); updateDist(false); }
     else if (t.id === 'amt-value') { amt.value = t.value; updateAmountPreview(); }
+    else if (t.matches('[data-ov-input]')) {
+      const row = t.closest('.ov-row'); const r = ovFind(row.dataset.key);
+      $('[data-action="ov-ask"]', row).disabled = !r || t.value.trim() === '' || parseAmount(t.value) === r.current;
+    }
   });
   document.addEventListener('change', (ev) => {
     if (ev.target.id === 'amt-to') { amt.to = ev.target.value; updateAmountPreview(); }
@@ -1695,6 +1826,7 @@
   document.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter' && ev.target.matches('#dlg-amount input')) { ev.preventDefault(); if (!$('#amt-save').disabled) saveAmount(); }
     if (ev.key === 'Enter' && ev.target.matches('#dlg-simple input')) { ev.preventDefault(); $('#dlg-simple [data-action="submit"]').click(); }
+    if (ev.key === 'Enter' && ev.target.matches('[data-ov-input]')) { ev.preventDefault(); const b = $('[data-action="ov-ask"]', ev.target.closest('.ov-row')); if (!b.disabled) ovAsk(b); }
   });
   // klik op de achtergrond sluit een dialoog
   $$('dialog').forEach((d) => d.addEventListener('click', (ev) => { if (ev.target === d) d.close(); }));
