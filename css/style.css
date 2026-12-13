@@ -112,6 +112,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .who button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
 
 /* ---------- buttons ---------- */
+a.btn { text-decoration: none; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary);
@@ -436,7 +437,8 @@ dialog::backdrop { background: rgba(10, 15, 12, .45); backdrop-filter: blur(2px)
   .topbar { margin-bottom: 14px; gap: 10px; }
   .brand h1 { font-size: 18px; }
   .topbar-actions { width: 100%; justify-content: space-between; }
-  #btn-settings .lbl { display: none; }
+  #btn-settings .lbl, #btn-help .lbl { display: none; }
+  .topbar-actions .who { margin-right: auto; }
   .m-only { display: inline; }
 
   /* meldingen */

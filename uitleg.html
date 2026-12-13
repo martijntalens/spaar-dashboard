@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1f6f5c">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Sparen">
+  <title>Hoe werkt het? · Spaar-dashboard</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/uitleg.css">
+</head>
+<body>
+  <div class="wrap" id="top">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">🐷</div>
+        <div>
+          <h1>Hoe werkt het?</h1>
+          <p>Uitleg bij het spaar-dashboard</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <a class="btn btn-primary" href="./">← Terug naar dashboard</a>
+      </div>
+    </header>
+
+    <div class="help-layout">
+      <!-- Inhoudsopgave -->
+      <nav class="toc" aria-label="Inhoud">
+        <div class="card">
+          <details id="toc-details">
+            <summary>Inhoud</summary>
+          </details>
+          <h2 class="toc-title">Inhoud</h2>
+          <ol id="toc"></ol>
+        </div>
+      </nav>
+
+      <main>
+        <div class="help-search">
+          <input class="input" type="search" id="search" placeholder="Zoek, bijv. ‘overboeken’" aria-label="Zoek in de uitleg">
+        </div>
+        <p class="help-empty" id="empty">Niets gevonden. Probeer een ander woord.</p>
+
+        <!-- In het kort -->
+        <section class="card help-hero help-section" id="kort" data-title="In het kort" data-icon="✨">
+          <h1>Het dashboard in het kort</h1>
+          <p>Elke maand komt er een vast bedrag op de spaarrekening. Dat verdelen jullie samen over de beleggingsrekening en de spaarpotjes. Het dashboard rekent alles bij en laat met kleuren zien hoe jullie ervoor staan.</p>
+          <div class="flow">
+            <div class="step"><span class="n">1</span><b>Geld komt binnen</b>Op de vaste dag staat het maandbedrag klaar bij <i>Te verdelen</i>.</div>
+            <div class="step"><span class="n">2</span><b>Samen verdelen</b>Met één scherm verdeel je het over belegging en potjes.</div>
+            <div class="step"><span class="n">3</span><b>Overboeken bij de bank</b>Maak dezelfde bedragen ook echt over in je bank-app.</div>
+            <div class="step"><span class="n">4</span><b>Volgen</b>Kleuren, balken en prognoses laten zien hoe jullie ervoor staan.</div>
+          </div>
+        </section>
+
+        <div class="warn-box"><span class="ic">🏦</span><div><b>Belangrijk:</b> het dashboard is een <b>overzicht</b>. Het maakt zelf geen geld over en is niet gekoppeld aan jullie bank. Wat je hier verdeelt, maak je zelf over in je bank-app (of andersom: wat je bij de bank doet, zet je hier in).</div></div>
+
+        <!-- Inloggen -->
+        <section class="card help-section" id="inloggen" data-title="Inloggen & synchroniseren" data-icon="🔐">
+          <h2><span class="i">🔐</span>Inloggen &amp; synchroniseren</h2>
+          <p class="lead">Jullie werken allebei in hetzelfde dashboard. Wat de een doet, ziet de ander direct.</p>
+          <h3>Inloggen</h3>
+          <ol class="steps">
+            <li>Vul je e-mailadres in en tik op <span class="kbd">Stuur inlogcode</span>.</li>
+            <li>Je krijgt een mail met een code van 6 cijfers. Geen mail? Kijk in je spam.</li>
+            <li>Vul de code in en tik op <span class="kbd">Inloggen</span>. Je blijft ingelogd op dat apparaat.</li>
+          </ol>
+          <p>Alleen jullie twee e-mailadressen hebben toegang. Andere adressen krijgen geen code.</p>
+          <h3>Het bolletje rechtsboven</h3>
+          <div class="example">
+            <div class="cap">Zo ziet het eruit</div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px">
+              <span class="sync-pill ok"><span class="d"></span>Gesynchroniseerd</span>
+              <span class="sync-pill busy"><span class="d"></span>Bijwerken…</span>
+              <span class="sync-pill off"><span class="d"></span>Offline · 1 wacht</span>
+            </div>
+          </div>
+          <dl class="def">
+            <dt>🟢 Gesynchroniseerd</dt><dd>Alles is opgeslagen en gedeeld.</dd>
+            <dt>🟡 Bijwerken…</dt><dd>Er wordt net iets verstuurd of opgehaald.</dd>
+            <dt>🔴 Offline</dt><dd>Geen verbinding. Je kunt gewoon doorwerken: wijzigingen worden bewaard en automatisch verstuurd zodra er weer internet is. Het getal laat zien hoeveel er nog wachten.</dd>
+          </dl>
+          <p>Boekt de ander iets terwijl jij kijkt, dan verschijnt onderin een melding, bijvoorbeeld <i>“[naam]: Storting Vakantie (€ 200)”</i>, en alle bedragen worden direct bijgewerkt.</p>
+        </section>
+
+        <!-- Te verdelen -->
+        <section class="card help-section" id="te-verdelen" data-title="Te verdelen & maandinleg" data-icon="💶">
+          <h2><span class="i">💶</span>Te verdelen &amp; de maandinleg</h2>
+          <p>Het groene vak bovenaan laat zien hoeveel geld er nog niet is verdeeld.</p>
+          <h3>Automatisch op de vaste dag</h3>
+          <p>Op de ingestelde dag (standaard de <b>25e</b>) komt het maandbedrag automatisch bij <i>Te verdelen</i> en verschijnt de melding <i>“🎉 … is binnengekomen”</i>. Dit gebeurt maar één keer per maand, ook als jullie allebei het dashboard openen. Het bedrag en de dag stel je in bij <a href="#instellingen">Instellingen</a>.</p>
+          <div class="tip"><span class="ic">💡</span><div>Je hoeft niet meteen te verdelen. Het bedrag blijft staan tot jullie er samen voor gaan zitten, bijvoorbeeld eens per één of twee maanden.</div></div>
+          <h3>Extra binnengekomen</h3>
+          <p>Met <span class="kbd">+ Extra binnengekomen</span> zet je geld dat buiten de maandinleg om binnenkomt erbij:</p>
+          <dl class="def">
+            <dt>Vakantiegeld</dt><dd>Komt bij <i>Te verdelen</i>. Handig om het vakantiepotje mee aan te vullen.</dd>
+            <dt>Bonus</dt><dd>Komt bij <i>Te verdelen</i>. Check eerst jullie afspraken over een bonus.</dd>
+            <dt>Teruggaaf Belastingdienst</dt><dd>Gaat volgens afspraak <b>direct naar de beleggingsrekening</b>, niet via <i>Te verdelen</i>.</dd>
+            <dt>Overig</dt><dd>Komt bij <i>Te verdelen</i>.</dd>
+          </dl>
+          <h3>De vakken ernaast</h3>
+          <dl class="def">
+            <dt>Totaal gespaard &amp; belegd</dt><dd>Alles bij elkaar: belegging, potjes, vrije spaarrekening en wat nog te verdelen is. Daaronder de <i>fictieve</i> stand: hoeveel het is als alle <a href="#gepland">geplande overboekingen</a> zijn gedaan.</dd>
+            <dt>Volgende maandinleg</dt><dd>Over hoeveel dagen het volgende maandbedrag komt, hoeveel er minimaal naar de belegging gaat, en hoeveel daarvan deze periode al is gedaan.</dd>
+          </dl>
+        </section>
+
+        <!-- Verdelen -->
+        <section class="card help-section" id="verdelen" data-title="Verdelen" data-icon="🧮">
+          <h2><span class="i">🧮</span>Verdelen</h2>
+          <p class="lead">Het belangrijkste scherm: hier verdeel je het geld over de belegging en de potjes.</p>
+          <ol class="steps">
+            <li>Tik op <span class="kbd">Verdelen →</span> (op je telefoon staat die knop ook vast onderin).</li>
+            <li>Tik op <span class="kbd">✨ Voorstel volgens afspraken</span> voor een kant-en-klare verdeling, of vul zelf per rekening een bedrag in.</li>
+            <li>Pas aan met de <span class="kbd">−</span> en <span class="kbd">+</span> knoppen (stappen van € 25) of typ een bedrag.</li>
+            <li>Houd bovenaan <i>Nog te verdelen</i> in de gaten. Bij <b>€ 0</b> is alles verdeeld.</li>
+            <li>Voeg eventueel een notitie toe (bijv. “december”) en tik op <span class="kbd">Verdeling boeken</span>.</li>
+          </ol>
+          <h3>Het voorstel volgens afspraken</h3>
+          <p>Het voorstel volgt deze volgorde:</p>
+          <ol>
+            <li>Eerst het <b>minimum naar de beleggingsrekening</b> (voor zover deze periode nog niet gedaan).</li>
+            <li>Dan de <b>potjes op volgorde van prioriteit</b>: potjes met een dak of minimum worden aangevuld tot hun doel (maximaal het richtbedrag per maand), potjes zonder dak krijgen hun vaste richtbedrag.</li>
+            <li>Wat overblijft gaat <b>naar de beleggingsrekening</b>.</li>
+          </ol>
+          <p>Je kunt het voorstel daarna gewoon nog aanpassen.</p>
+          <h3>Snelknoppen per rekening</h3>
+          <dl class="def">
+            <dt>Minimum</dt><dd>Zet het afgesproken minimum voor de belegging klaar.</dd>
+            <dt>Tot dak / tot minimum / tot max</dt><dd>Vult een potje precies aan tot zijn doel.</dd>
+            <dt>Richtbedrag</dt><dd>Het vaste bedrag per maand dat bij dit potje hoort.</dd>
+            <dt>+ rest</dt><dd>Zet alles wat nog over is bij deze rekening.</dd>
+            <dt>Rest naar belegging</dt><dd>Bovenaan: alles wat over is naar de beleggingsrekening.</dd>
+            <dt>Alles op 0</dt><dd>Begin opnieuw.</dd>
+          </dl>
+          <div class="tip"><span class="ic">💡</span><div><b>Deels verdelen mag.</b> Boek je minder dan er klaarstaat, dan blijft de rest gewoon staan voor later.</div></div>
+          <div class="warn-box"><span class="ic">⚠️</span><div>Verdeel je meer dan er is, dan wordt het bedrag rood en kun je niet boeken. Gaat er te weinig naar de belegging volgens jullie afspraak, dan zie je een oranje waarschuwing (boeken kan dan nog wel).</div></div>
+        </section>
+
+        <!-- Beleggingsrekening -->
+        <section class="card help-section" id="belegging" data-title="Beleggingsrekening" data-icon="📈">
+          <h2><span class="i">📈</span>Beleggingsrekening</h2>
+          <p>Het grote blok laat zien hoe ver jullie zijn richting het doelbedrag.</p>
+          <div class="example">
+            <div class="cap">Voorbeeld: stand en gepland</div>
+            <div class="progress lg" style="--status-color:var(--warning)"><div class="fill" style="width:55%"></div><div class="ghost" style="left:55%;width:30%"></div></div>
+            <div class="legend-inline"><span><span class="sw" style="background:var(--warning)"></span>Actueel</span><span><span class="sw ghost"></span>Gepland (fictief)</span></div>
+          </div>
+          <dl class="def">
+            <dt>Gevulde balk</dt><dd>De huidige stand. De kleur laat zien hoe jullie ervoor staan (zie <a href="#kleuren">Kleuren</a>).</dd>
+            <dt>Gearceerd deel</dt><dd>Geld dat nog gepland staat, zoals een overboeking die nog moet komen. Samen is dat de <i>fictieve stand</i>.</dd>
+            <dt>Nog nodig tot doel</dt><dd>Het verschil tussen de stand en het doel.</dd>
+            <dt>Doel bereikt bij … p/m</dt><dd>Wanneer jullie het doel halen als je alleen het minimum per maand inlegt.</dd>
+            <dt>Incl. geplande overboekingen</dt><dd>Dezelfde prognose, maar dan met de geplande bedragen erbij.</dd>
+            <dt>Deze periode</dt><dd>Hoeveel er sinds de laatste maandinleg is ingelegd, vergeleken met het minimum. Groen = minimum gehaald.</dd>
+          </dl>
+          <h3>Waarde bijwerken (koers)</h3>
+          <p>Een belegging stijgt en daalt in waarde. Met <span class="kbd">📊 Waarde bijwerken</span> vul je de actuele waarde in volgens je bank of broker. Het verschil wordt geboekt als <i>waardeverandering</i> en telt <b>niet</b> mee als inleg.</p>
+        </section>
+
+        <!-- Potjes -->
+        <section class="card help-section" id="potjes" data-title="Spaarpotjes" data-icon="🫙">
+          <h2><span class="i">🫙</span>Spaarpotjes</h2>
+          <p>Elk potje is een spaardoel. De potjes staan op volgorde van <b>prioriteit</b> (#1 eerst): die volgorde gebruikt ook het voorstel bij het verdelen.</p>
+          <h3>Soorten doelen</h3>
+          <dl class="def">
+            <dt>Dak</dt><dd>Een vast bedrag dat vol moet zijn. Is het potje vol, dan krijgt het niets meer tot er weer iets uit gaat (bijvoorbeeld na een belastingaanslag).</dd>
+            <dt>Minimum</dt><dd>Er moet minstens dit bedrag in staan. Meer mag.</dd>
+            <dt>Maximum</dt><dd>Een potje dat langzaam groeit tot een bovengrens.</dd>
+            <dt>Geen dak</dt><dd>Sparen zonder einddoel, bijvoorbeeld voor vakantie of wensen. Deze potjes krijgen geen kleur.</dd>
+          </dl>
+          <h3>Wat je op een potje ziet</h3>
+          <ul>
+            <li>Het <b>saldo</b> en, als er iets gepland staat, het bedrag daarna.</li>
+            <li>Een <b>balk met kleur</b> en een label zoals <i>Vol</i>, <i>Aanvullen</i> of <i>In opbouw</i>.</li>
+            <li>Hoeveel er <b>deze periode bij</b> is gekomen.</li>
+            <li>Een <b>toelichting</b>. Op je telefoon zie je twee regels; tik erop om alles te lezen.</li>
+          </ul>
+          <h3>De knoppen</h3>
+          <dl class="def">
+            <dt>＋ Erbij</dt><dd>Geld toevoegen. Kies of het uit <i>Te verdelen</i> komt, of <i>van buiten</i> (bijv. vakantiegeld of een teruggaaf).</dd>
+            <dt>− Eraf</dt><dd>Geld eruit halen. Kies <i>Uitgegeven / betaald</i> (bijv. de vaatwasser is vervangen) of <i>Terug naar te verdelen</i>.</dd>
+            <dt>⇄</dt><dd>Meer: <b>Overboeken</b> naar een andere rekening of potje, of <b>Corrigeren</b> als het saldo niet klopt met de bank.</dd>
+          </dl>
+          <p>Zit er in een potje met een dak <b>meer dan het dak</b>, dan verschijnt de knop <span class="kbd">↪ overschot naar belegging</span>.</p>
+          <p>Onderaan staat ook de <b>Spaarrekening (vrij)</b>: geld op de spaarrekening dat (nog) niet aan een potje is toegewezen.</p>
+        </section>
+
+        <!-- Kleuren -->
+        <section class="card help-section" id="kleuren" data-title="Kleuren" data-icon="🎨">
+          <h2><span class="i">🎨</span>Wat betekenen de kleuren?</h2>
+          <p>Elke rekening met een doel krijgt een kleur, plus een icoon en een woord, zodat je het ook zonder kleur kunt lezen.</p>
+          <div class="example">
+            <div class="legend-status">
+              <span class="pill good"><span class="ico">✓</span>Groen</span>
+              <span class="pill warning"><span class="ico">!</span>Oranje</span>
+              <span class="pill critical"><span class="ico">✕</span>Rood</span>
+              <span class="pill neutral"><span class="ico">∞</span>Geen dak</span>
+            </div>
+          </div>
+          <dl class="def">
+            <dt>✓ Groen</dt><dd>Vol, minimum gehaald of bijna bij het doel (standaard 90% of meer).</dd>
+            <dt>! Oranje</dt><dd>Onderweg of aanvullen nodig (standaard 50–90%).</dd>
+            <dt>✕ Rood</dt><dd>Nog ver van het doel (standaard onder 50%). Bij een potje met een maximum heet dit <i>In opbouw</i>: dat is daar normaal.</dd>
+            <dt>∞ Grijs</dt><dd>Geen doelbedrag, dus geen beoordeling.</dd>
+          </dl>
+          <p>De grenzen (90% en 50%) kun je aanpassen bij <a href="#instellingen">Instellingen</a>.</p>
+        </section>
+
+        <!-- Inzicht -->
+        <section class="card help-section" id="inzicht" data-title="Inzicht (grafieken)" data-icon="📊">
+          <h2><span class="i">📊</span>Inzicht</h2>
+          <dl class="def">
+            <dt>Waar staat ons geld?</dt><dd>Eén balk met alle rekeningen en potjes naast elkaar, met bedrag en percentage. Beweeg (of tik) over een stukje voor details.</dd>
+            <dt>Verloop</dt><dd>Hoe de beleggingsrekening en het spaargeld zich ontwikkelen. Elke dag met een boeking wordt een punt. Beweeg of tik op de grafiek voor de bedragen op die dag.</dd>
+          </dl>
+        </section>
+
+        <!-- Gepland -->
+        <section class="card help-section" id="gepland" data-title="Geplande overboekingen" data-icon="🗓️">
+          <h2><span class="i">🗓️</span>Geplande overboekingen</h2>
+          <p>Voor geld dat er aan komt maar er nog niet is, bijvoorbeeld een verkoop van beleggingen of vakantiegeld in mei.</p>
+          <ol class="steps">
+            <li>Tik op <span class="kbd">+ Plannen</span> en vul omschrijving, bedrag, van/naar en verwachte datum in. Kies bij <i>Van</i> “Buiten (extern)” als het geld van buiten komt.</li>
+            <li>Het bedrag telt mee in de <b>fictieve stand</b> (het gearceerde deel van de balk).</li>
+            <li>Is de datum voorbij, dan vraagt het dashboard bovenaan of het geld binnen is.</li>
+            <li>Tik op <span class="kbd">✓ Uitvoeren</span> (of <span class="kbd">Ja, afronden</span>) om het echt te boeken.</li>
+          </ol>
+          <p>Per ongeluk uitgevoerd? Draai de boeking terug via <a href="#geschiedenis">Geschiedenis</a>: de planning komt dan terug.</p>
+        </section>
+
+        <!-- Actiepunten & afspraken -->
+        <section class="card help-section" id="afspraken" data-title="Actiepunten & afspraken" data-icon="✅">
+          <h2><span class="i">✅</span>Actiepunten &amp; afspraken</h2>
+          <h3>Actiepunten</h3>
+          <p>Een gedeelde takenlijst. Met <span class="kbd">+ Toevoegen</span> maak je een actiepunt met wie het doet en wanneer het klaar moet zijn. Vink het af als het gedaan is. Verlopen actiepunten worden rood.</p>
+          <h3>Onze afspraken</h3>
+          <p>De spelregels die jullie samen hebben gemaakt. De eerste drie (maandbedrag, minimum belegging en prioriteit van de potjes) komen automatisch uit de instellingen. De rest pas je aan bij <a href="#instellingen">Instellingen → Extra afspraken</a>, één afspraak per regel.</p>
+        </section>
+
+        <!-- Geschiedenis -->
+        <section class="card help-section" id="geschiedenis" data-title="Geschiedenis & ongedaan maken" data-icon="🕘">
+          <h2><span class="i">🕘</span>Geschiedenis &amp; ongedaan maken</h2>
+          <p>Onderaan staat elke boeking: datum, omschrijving, wie het deed en wat er veranderde. Met het keuzemenu filter je op één rekening of potje.</p>
+          <h3>Iets terugdraaien</h3>
+          <ul>
+            <li>Direct na een boeking verschijnt onderin een melding met <span class="kbd">Ongedaan maken</span>.</li>
+            <li>Later kan het ook: tik in de geschiedenis op <span class="kbd">↶</span> achter de boeking.</li>
+          </ul>
+          <p>Een teruggedraaide boeking blijft doorgestreept zichtbaar. Er wordt dus nooit iets gewist: jullie kunnen altijd terugzien wat er is gebeurd.</p>
+        </section>
+
+        <!-- Instellingen -->
+        <section class="card help-section" id="instellingen" data-title="Instellingen" data-icon="⚙️">
+          <h2><span class="i">⚙️</span>Instellingen</h2>
+          <p>Tik rechtsboven op <span class="kbd">⚙️ Instellingen</span>. Wijzigingen gelden direct voor jullie allebei.</p>
+          <dl class="def">
+            <dt>Bedrag per maand &amp; dag</dt><dd>Hoeveel er elke maand bij <i>Te verdelen</i> komt, en op welke dag.</dd>
+            <dt>Minimaal naar belegging</dt><dd>Het afgesproken minimum per maand. Wordt gebruikt in het voorstel en de waarschuwingen.</dd>
+            <dt>Te verdelen (correctie)</dt><dd>Klopt het bedrag niet met de bank? Pas het hier aan. Dit wordt als correctie geboekt.</dd>
+            <dt>Groen / oranje vanaf</dt><dd>De grenzen voor de <a href="#kleuren">kleuren</a>.</dd>
+            <dt>Rekeningen &amp; potjes</dt><dd>Per potje: icoon, naam, soort doel, doelbedrag, richtbedrag per maand, prioriteit (lager = eerder) en toelichting. Met <span class="kbd">+ Nieuw potje</span> voeg je er een toe. Verwijderen kan alleen als het potje leeg is.</dd>
+            <dt>Extra afspraken</dt><dd>Jullie spelregels, één per regel.</dd>
+            <dt>Back-up</dt><dd><b>Exporteren</b> slaat de hele stand op als bestand (extra veiligheid). <b>Importeren</b> zet een back-up terug en geldt voor jullie allebei. Bewaar het bestand niet op een openbare plek: er staan jullie bedragen in.</dd>
+            <dt>Uitloggen</dt><dd>Bovenaan in Instellingen. De kopie op dat apparaat wordt dan gewist.</dd>
+          </dl>
+          <div class="tip"><span class="ic">💡</span><div><b>Richtbedrag per maand</b> werkt per soort potje anders: bij een potje <i>zonder dak</i> is het het vaste bedrag per maand; bij een potje <i>met dak</i> is het het maximum dat per maand wordt aangevuld (0 = in één keer tot het dak).</div></div>
+        </section>
+
+        <!-- Mobiel -->
+        <section class="card help-section" id="mobiel" data-title="Op je telefoon" data-icon="📱">
+          <h2><span class="i">📱</span>Op je telefoon</h2>
+          <h3>Als app op je beginscherm</h3>
+          <dl class="def">
+            <dt>iPhone (Safari)</dt><dd>Tik op de deelknop <span class="kbd">⬆︎</span> → <i>Zet op beginscherm</i>.</dd>
+            <dt>Android (Chrome)</dt><dd>Tik op <span class="kbd">⋮</span> → <i>App installeren</i> of <i>Toevoegen aan startscherm</i>.</dd>
+          </dl>
+          <p>Het dashboard opent dan als een eigen app, zonder adresbalk. Log er één keer in met de code uit je mail.</p>
+          <h3>Handig op mobiel</h3>
+          <ul>
+            <li>Staat er iets te verdelen, dan zit de knop <span class="kbd">Verdelen →</span> vast onderin het scherm.</li>
+            <li>Schermen als Verdelen en Instellingen schuiven van onderen omhoog. Sluiten met ✕ of door ernaast te tikken.</li>
+            <li>Tik op een grafiek om de bedragen te zien.</li>
+          </ul>
+        </section>
+
+        <!-- FAQ -->
+        <section class="card help-section faq" id="vragen" data-title="Veelgestelde vragen" data-icon="❓">
+          <h2><span class="i">❓</span>Veelgestelde vragen</h2>
+          <details>
+            <summary>Maakt het dashboard echt geld over?</summary>
+            <p>Nee. Het is een overzicht. Overboekingen doe je zelf in je bank-app; daarna zet je ze hier in (of je verdeelt eerst hier en maakt het daarna over).</p>
+          </details>
+          <details>
+            <summary>Wat als we tegelijk iets doen?</summary>
+            <p>Dat gaat goed: elke wijziging wordt los opgeslagen en jullie zien elkaars wijzigingen direct. Verdeelt de ander net het geld terwijl jij het verdeelscherm open hebt, dan wordt jouw scherm bijgewerkt en kun je niet dubbel verdelen.</p>
+          </details>
+          <details>
+            <summary>Ik heb per ongeluk iets geboekt. Wat nu?</summary>
+            <p>Tik op <i>Ongedaan maken</i> in de melding onderin, of later op ↶ in de Geschiedenis. De bedragen worden teruggezet.</p>
+          </details>
+          <details>
+            <summary>Het saldo van een potje klopt niet met de bank.</summary>
+            <p>Gebruik bij het potje de knop ⇄ → <i>Corrigeren</i> en vul de werkelijke stand in. Voor de beleggingsrekening gebruik je <i>Waarde bijwerken</i>.</p>
+          </details>
+          <details>
+            <summary>Ik krijg geen inlogcode.</summary>
+            <p>Kijk in je spam. Er kunnen maar een beperkt aantal mails per uur worden verstuurd; wacht anders even en probeer het opnieuw. Krijg je de melding dat je adres geen toegang heeft, controleer dan of je hetzelfde e-mailadres gebruikt waarmee je bent uitgenodigd.</p>
+          </details>
+          <details>
+            <summary>Werkt het zonder internet?</summary>
+            <p>Ja. Je ziet de laatste stand en kunt boeken. Rechtsboven staat dan <i>Offline</i>; zodra er weer verbinding is, wordt alles automatisch verstuurd.</p>
+          </details>
+          <details>
+            <summary>Wordt de maandinleg niet dubbel geteld als we allebei het dashboard openen?</summary>
+            <p>Nee. De maandinleg kan per maand maar één keer worden geboekt, op welk apparaat dan ook.</p>
+          </details>
+          <details>
+            <summary>Wie kan onze gegevens zien?</summary>
+            <p>Alleen jullie twee, na inloggen met de code uit jullie eigen mail. De gegevens staan versleuteld in een database in de EU (Frankfurt). In de code van het dashboard op GitHub staan geen bedragen of namen.</p>
+          </details>
+          <details>
+            <summary>Wat betekent ‘fictief’?</summary>
+            <p>De stand zoals die wordt als alle geplande overboekingen zijn uitgevoerd. In de balken is dat het gearceerde deel.</p>
+          </details>
+        </section>
+
+        <p class="foot"><a class="back-top" href="#top">↑ Terug naar boven</a> · <a class="back-top" href="./">← Terug naar dashboard</a></p>
+      </main>
+    </div>
+  </div>
+
+  <script>
+  (() => {
+    'use strict';
+    const sections = [...document.querySelectorAll('.help-section[data-title]')];
+    const toc = document.getElementById('toc');
+    toc.innerHTML = sections.map((s) => `<li><a href="#${s.id}"><span class="i" aria-hidden="true">${s.dataset.icon}</span>${s.dataset.title}</a></li>`).join('');
+
+    // Mobiel: inhoudsopgave inklapbaar
+    const details = document.getElementById('toc-details');
+    const title = document.querySelector('.toc-title');
+    const mq = window.matchMedia('(max-width: 900px)');
+    const placeToc = () => {
+      if (mq.matches) { details.appendChild(toc); title.hidden = true; }
+      else { title.after(toc); title.hidden = false; }
+    };
+    mq.addEventListener('change', placeToc);
+    placeToc();
+    toc.addEventListener('click', (e) => { if (e.target.closest('a') && mq.matches) details.open = false; });
+
+    // Actieve sectie markeren
+    const links = new Map([...toc.querySelectorAll('a')].map((a) => [a.getAttribute('href').slice(1), a]));
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((en) => {
+        if (en.isIntersecting) {
+          links.forEach((a) => a.classList.remove('active'));
+          links.get(en.target.id)?.classList.add('active');
+        }
+      });
+    }, { rootMargin: '-20% 0px -70% 0px' });
+    sections.forEach((s) => io.observe(s));
+
+    // Zoeken met markering
+    const search = document.getElementById('search');
+    const empty = document.getElementById('empty');
+    const originals = new Map(sections.map((s) => [s, s.innerHTML]));
+    const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    function highlight(node, re) {
+      if (node.nodeType === 3) {
+        const m = node.data.match(re);
+        if (!m) return;
+        const span = document.createElement('span');
+        span.innerHTML = node.data.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])).replace(re, '<mark class="hl">$&</mark>');
+        node.replaceWith(...span.childNodes);
+      } else if (node.nodeType === 1 && !/^(SCRIPT|STYLE|MARK)$/.test(node.tagName)) {
+        [...node.childNodes].forEach((c) => highlight(c, re));
+      }
+    }
+    let t;
+    search.addEventListener('input', () => {
+      clearTimeout(t);
+      t = setTimeout(() => {
+        const q = search.value.trim();
+        let shown = 0;
+        sections.forEach((s) => {
+          s.innerHTML = originals.get(s);
+          if (!q) { s.hidden = false; shown++; return; }
+          const hit = s.textContent.toLowerCase().includes(q.toLowerCase());
+          s.hidden = !hit;
+          if (hit) {
+            shown++;
+            const re = new RegExp(escRe(q), 'gi');
+            highlight(s, re);
+            s.querySelectorAll('details').forEach((d) => { if (d.querySelector('mark')) d.open = true; });
+          }
+        });
+        empty.style.display = shown ? 'none' : 'block';
+        document.querySelectorAll('.warn-box').forEach((w) => { w.hidden = !!q; });
+      }, 120);
+    });
+  })();
+  </script>
+</body>
+</html>

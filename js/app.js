@@ -501,6 +501,7 @@
           <button class="btn btn-ghost btn-sm" type="button" id="login-back">Ander e-mailadres</button>
         </form>
         <p class="hint" id="login-msg" aria-live="polite"></p>
+        <a class="hint" href="uitleg.html" style="color:var(--accent)">❓ Hoe werkt het?</a>
       </div>`;
     const msgEl = $('#login-msg');
     $('#login-email').addEventListener('submit', async (ev) => {

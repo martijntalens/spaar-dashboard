@@ -1,0 +1,112 @@
+/* ==========================================================================
+   Uitlegpagina — bouwt voort op style.css
+   ========================================================================== */
+
+.help-layout { display: grid; grid-template-columns: 240px 1fr; gap: 28px; align-items: start; }
+@media (max-width: 900px) { .help-layout { grid-template-columns: 1fr; gap: 16px; } }
+
+/* inhoudsopgave */
+.toc { position: sticky; top: 16px; }
+.toc .card { padding: 14px; }
+.toc h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-secondary); margin: 0 0 8px; }
+.toc ol { list-style: none; margin: 0; padding: 0; counter-reset: toc; }
+.toc li a {
+  display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 8px;
+  color: var(--text-primary); text-decoration: none; font-size: 14px;
+}
+.toc li a:hover { background: var(--surface-2); }
+.toc li a.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.toc li a .i { width: 22px; text-align: center; flex: none; }
+@media (max-width: 900px) {
+  .toc { position: static; }
+  .toc details summary { cursor: pointer; font-weight: 600; list-style: none; display: flex; justify-content: space-between; align-items: center; }
+  .toc details summary::-webkit-details-marker { display: none; }
+  .toc details summary::after { content: "▾"; color: var(--text-secondary); }
+  .toc details[open] summary::after { content: "▴"; }
+  .toc details[open] summary { margin-bottom: 8px; }
+}
+@media (min-width: 901px) {
+  .toc details summary { display: none; }
+}
+
+/* zoeken */
+.help-search { position: relative; margin-bottom: 16px; }
+.help-search input { padding-left: 38px; font-size: 16px; }
+.help-search::before { content: "🔍"; position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-size: 14px; }
+.help-empty { display: none; text-align: center; color: var(--text-secondary); padding: 24px; }
+
+/* intro */
+.help-hero {
+  background: linear-gradient(135deg, var(--accent) 0%, #2b8a72 100%); color: #fff; border: 0;
+  position: relative; overflow: hidden; margin-bottom: 18px;
+}
+.help-hero h1 { margin: 0 0 6px; font-size: 26px; line-height: 1.2; }
+.help-hero p { margin: 0; opacity: .92; max-width: 640px; }
+.flow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 18px; }
+@media (max-width: 700px) { .flow { grid-template-columns: 1fr 1fr; } }
+.flow .step { background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.22); border-radius: 12px; padding: 12px; font-size: 13px; line-height: 1.4; }
+.flow .step b { display: block; font-size: 15px; margin-bottom: 2px; }
+.flow .step .n { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #fff; color: #17543f; font-weight: 700; font-size: 12px; margin-bottom: 6px; }
+
+/* secties */
+.help-section { margin-bottom: 16px; scroll-margin-top: 16px; }
+.help-section > h2 { display: flex; align-items: center; gap: 10px; font-size: 19px; margin: 0 0 12px; }
+.help-section > h2 .i {
+  width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; font-size: 18px;
+  background: var(--accent-soft); flex: none;
+}
+.help-section h3 { font-size: 15px; margin: 18px 0 6px; }
+.help-section p, .help-section li { font-size: 15px; line-height: 1.6; }
+.help-section p { margin: 0 0 10px; }
+.help-section ul, .help-section ol { margin: 0 0 10px; padding-left: 20px; }
+.help-section li { margin-bottom: 4px; }
+.help-section .lead { color: var(--text-secondary); }
+
+.kbd {
+  display: inline-block; padding: 1px 8px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--surface-2); font-size: 13px; font-weight: 600; white-space: nowrap;
+}
+
+.tip, .warn-box {
+  display: flex; gap: 10px; padding: 12px 14px; border-radius: 12px; font-size: 14px; line-height: 1.5; margin: 12px 0;
+}
+.tip { background: var(--accent-soft); }
+.warn-box { background: color-mix(in srgb, var(--warning) 16%, transparent); }
+.tip .ic, .warn-box .ic { flex: none; }
+
+.example {
+  background: var(--surface-2); border: 1px dashed var(--border); border-radius: 12px; padding: 14px; margin: 12px 0;
+}
+.example .cap { font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; font-weight: 600; }
+
+.def { display: grid; grid-template-columns: max-content 1fr; gap: 8px 14px; margin: 8px 0 12px; align-items: start; }
+.def dt { font-weight: 600; font-size: 14px; }
+.def dd { margin: 0; font-size: 14px; color: var(--text-secondary); line-height: 1.5; }
+@media (max-width: 560px) { .def { grid-template-columns: 1fr; gap: 2px; } .def dd { margin-bottom: 8px; } }
+
+.steps { counter-reset: st; list-style: none; padding: 0 !important; }
+.steps > li { position: relative; padding-left: 38px !important; margin-bottom: 10px !important; }
+.steps > li::before {
+  counter-increment: st; content: counter(st); position: absolute; left: 0; top: 1px;
+  width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: var(--accent-ink);
+  display: grid; place-items: center; font-size: 13px; font-weight: 700;
+}
+
+.faq details { border-top: 1px solid var(--border); padding: 12px 0; }
+.faq details:first-of-type { border-top: 0; padding-top: 0; }
+.faq summary { cursor: pointer; font-weight: 600; font-size: 15px; list-style: none; display: flex; justify-content: space-between; gap: 12px; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after { content: "+"; color: var(--accent); font-weight: 700; font-size: 18px; line-height: 1; }
+.faq details[open] summary::after { content: "−"; }
+.faq details p { margin: 8px 0 0; color: var(--text-secondary); }
+
+.back-top { display: inline-block; margin-top: 4px; font-size: 13px; color: var(--accent); text-decoration: none; }
+
+mark.hl { background: color-mix(in srgb, var(--warning) 45%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+
+a.btn { text-decoration: none; }
+
+@media (max-width: 700px) {
+  .help-hero h1 { font-size: 22px; }
+  .help-section > h2 { font-size: 17px; }
+}

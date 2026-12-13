@@ -6,6 +6,8 @@ Het is een statische webpagina (HTML, CSS, JavaScript) zonder build-stap. Synchr
 
 > **Privacy:** deze repository bevat geen saldi of persoonlijke gegevens. Die staan alleen in de Supabase-database, die is afgeschermd met inloggen en Row Level Security. De bestanden met de beginstand (`supabase/beginstand.sql`, `data/`) staan in `.gitignore`.
 
+Een uitgebreide uitleg voor gebruikers staat in de app zelf: knop **❓ Hoe werkt het?** ([`uitleg.html`](uitleg.html)).
+
 ## Wat zit erin
 
 | Onderdeel | Wat het doet |
