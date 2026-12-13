@@ -10,8 +10,13 @@
   'use strict';
 
   const CFG = window.SPAAR_CONFIG || {};
-  const SYNC = !!(CFG.supabaseUrl && CFG.supabaseKey);
-  const NS = 'spaar-dashboard:v2' + (CFG.cacheNamespace ? ':' + CFG.cacheNamespace : '');
+  // Test-dashboard (?test=1): zelfde app, maar los opgeslagen op dit apparaat en nooit gesynchroniseerd
+  const SANDBOX = new URLSearchParams(location.search).get('test') === '1';
+  const BASE_NS = 'spaar-dashboard:v2' + (CFG.cacheNamespace ? ':' + CFG.cacheNamespace : '');
+  const TEST_NS = BASE_NS + ':test';
+  const SEED_KEY = TEST_NS + ':seed';
+  const SYNC = !SANDBOX && !!(CFG.supabaseUrl && CFG.supabaseKey);
+  const NS = SANDBOX ? TEST_NS : BASE_NS;
   const K = { events: `${NS}:events`, outbox: `${NS}:outbox`, who: `${NS}:who`, members: `${NS}:members`, dismissed: `${NS}:dismissed` };
 
   /* ---------- helpers ---------- */
@@ -473,6 +478,7 @@
     await sb.auth.signOut();
     events = []; outbox = []; members = [];
     [K.events, K.outbox, K.members].forEach((k) => localStorage.removeItem(k));
+    clearSandbox();
     rebuild();
     $$('dialog[open]').forEach((d) => d.close());
   }
@@ -596,9 +602,44 @@
     }
     renderSyncPill();
     const foot = $('#foot');
-    if (foot) foot.innerHTML = SYNC
-      ? 'Gedeeld via Supabase (EU): wijzigingen zijn direct zichtbaar op al jullie apparaten. Op dit apparaat staat een kopie voor offline gebruik.'
-      : 'Gegevens worden alleen in deze browser bewaard. Gebruik <b>Instellingen → Back-up</b> om de stand te exporteren of op een ander apparaat te importeren.';
+    if (foot) foot.innerHTML = SANDBOX
+      ? '🧪 Test-dashboard: alles is fictief en staat alleen op dit apparaat. Het echte dashboard en je partner merken hier niets van.'
+      : SYNC
+        ? 'Gedeeld via Supabase (EU): wijzigingen zijn direct zichtbaar op al jullie apparaten. Op dit apparaat staat een kopie voor offline gebruik.'
+        : 'Gegevens worden alleen in deze browser bewaard. Gebruik <b>Instellingen → Back-up</b> om de stand te exporteren of op een ander apparaat te importeren.';
+  }
+
+  /* ---------- test-dashboard ---------- */
+  function clearSandbox() {
+    Object.keys(localStorage).filter((k) => k.startsWith(TEST_NS)).forEach((k) => localStorage.removeItem(k));
+  }
+  /** Vanuit het echte dashboard: kopie van de huidige stand klaarzetten en het test-dashboard openen */
+  function openSandbox() {
+    let previous = [];
+    try { previous = JSON.parse(localStorage.getItem(`${TEST_NS}:events`) || '[]'); } catch { previous = []; }
+    if (previous.length > 1 && confirm('Je hebt al eerder getest. Opnieuw beginnen met de stand van nu?\n\nOK = opnieuw beginnen\nAnnuleren = verder met je vorige test')) {
+      [`${TEST_NS}:events`, `${TEST_NS}:outbox`, `${TEST_NS}:dismissed`].forEach((k) => localStorage.removeItem(k));
+    }
+    try { localStorage.setItem(SEED_KEY, JSON.stringify(state)); } catch (e) { console.warn(e); }
+    location.href = `${location.pathname}?test=1`;
+  }
+  /** In het test-dashboard: opnieuw beginnen met de laatst gekopieerde echte stand */
+  function restartSandbox() {
+    if (!confirm('Opnieuw beginnen? Alles wat je in het test-dashboard hebt gedaan, wordt gewist. Je begint weer met een kopie van de echte stand.')) return;
+    events = []; outbox = [];
+    let seed = null;
+    try { seed = JSON.parse(localStorage.getItem(SEED_KEY) || 'null'); } catch { seed = null; }
+    localStorage.removeItem(K.dismissed);
+    dispatch('reset', { state: seed ? normalize(seed) : normalize(templateState()) }, 'test-start');
+    $$('dialog[open]').forEach((d) => d.close());
+    processCredits();
+    render();
+    toast('Test-dashboard opnieuw begonnen');
+  }
+  function sandboxUrl(datum) {
+    const p = new URLSearchParams({ test: '1' });
+    if (datum) p.set('datum', datum);
+    return `${location.pathname}?${p}`;
   }
 
   function renderSyncPill() {
@@ -618,6 +659,16 @@
 
   function renderBanner() {
     const out = [];
+    if (SANDBOX) {
+      const d = SIM ? iso(today()) : '';
+      out.push(`<div class="banner sandbox-banner">
+        <span style="font-size:22px" aria-hidden="true">🧪</span>
+        <div class="grow"><b>Test-dashboard</b> · Alles hier is fictief. Het echte dashboard verandert niet en je partner ziet hier niets van.</div>
+        <label class="sim-date"><span>Doe alsof het is:</span><input class="input" type="date" id="sandbox-date" value="${d}" aria-label="Gesimuleerde datum"></label>
+        <button class="btn btn-sm" data-action="sandbox-restart">↺ Opnieuw beginnen</button>
+        <button class="btn btn-primary btn-sm" data-action="leave-sandbox">← Echt dashboard</button>
+      </div>`);
+    }
     if (SYNC && me.email && !hasData && syncState === 'ok') {
       out.push(`<div class="banner"><span style="font-size:22px">🗂️</span><div class="grow"><b>De database is nog leeg.</b> Voer het beginstand-script uit in Supabase, importeer een back-up, of begin met een lege stand.</div>
         <label class="btn btn-sm" for="file-import">Back-up importeren</label>
@@ -1424,6 +1475,16 @@
         <textarea class="input" id="s-rules" rows="4" aria-label="Afspraken, één per regel">${esc(state.rules.join('\n'))}</textarea>
         <div class="hint">Eén afspraak per regel. Maandinleg, minimum belegging en prioriteit worden automatisch getoond.</div>
 
+        <h3 style="font-size:14px;margin:18px 0 6px">🧪 Test-dashboard</h3>
+        ${SANDBOX ? `
+        <div class="hint" style="margin-bottom:8px">Je zit nu in het test-dashboard. Wat je hier doet, blijft op dit apparaat en komt niet in het echte dashboard.</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-sm" data-action="sandbox-restart">↺ Opnieuw beginnen</button>
+          <button class="btn btn-sm btn-primary" data-action="leave-sandbox">← Terug naar echt dashboard</button>
+        </div>` : `
+        <div class="hint" style="margin-bottom:8px">Een kopie van het dashboard om dingen uit te proberen: verdelen, potjes aanpassen, een datum vooruitzetten. Niets wat je daar doet, komt in het echte dashboard of bij je partner. Het test-dashboard begint met een kopie van de stand van nu.</div>
+        <button class="btn btn-sm" data-action="open-sandbox">🧪 Open test-dashboard</button>`}
+
         <h3 style="font-size:14px;margin:18px 0 6px">Back-up</h3>
         <div class="hint" style="margin-bottom:8px">${SYNC
           ? 'Alles staat in de gedeelde database. Een export is een extra back-up; importeren vervangt de stand voor jullie allebei.'
@@ -1554,6 +1615,9 @@
     'add-pending': () => openPendingForm(),
     'add-todo': () => openTodoForm(),
     'logout': () => logout(),
+    'open-sandbox': () => openSandbox(),
+    'leave-sandbox': () => { location.href = location.pathname; },
+    'sandbox-restart': () => restartSandbox(),
     'toggle-note': (el) => el.classList.toggle('open'),
     'dismiss-banner': () => { const c = state.log.find((e) => e.type === 'credit' && !e.undone); if (c) localStorage.setItem(K.dismissed, c.id); renderBanner(); },
     'init-empty': () => {
@@ -1599,6 +1663,7 @@
     's-del': (el) => delPot(el.dataset.id),
     's-export': () => exportFile(),
     's-reset': async () => {
+      if (SANDBOX) { restartSandbox(); return; }
       const msg = SYNC
         ? 'De stand voor jullie allebei leegmaken? De oude boekingen blijven in het logboek staan. Tip: exporteer eerst een back-up.'
         : 'Alles terugzetten naar de beginstand? Alle boekingen in deze browser gaan verloren. Tip: exporteer eerst een back-up.';
@@ -1625,6 +1690,7 @@
   document.addEventListener('change', (ev) => {
     if (ev.target.id === 'amt-to') { amt.to = ev.target.value; updateAmountPreview(); }
     if (ev.target.id === 'hist-filter') renderHistory();
+    if (ev.target.id === 'sandbox-date' && SANDBOX) location.href = sandboxUrl(ev.target.value);
   });
   document.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter' && ev.target.matches('#dlg-amount input')) { ev.preventDefault(); if (!$('#amt-save').disabled) saveAmount(); }
@@ -1646,8 +1712,27 @@
   setInterval(() => { if (SYNC && outbox.length) flush(); }, 30000);
 
   async function start() {
+    if (SANDBOX) {
+      document.body.classList.add('sandbox');
+      document.title = '🧪 Test · Spaar-dashboard';
+      $('.brand h1').textContent = 'Test-dashboard';
+      // Kopie van echte gegevens alleen tonen als er op dit apparaat iemand is ingelogd
+      const hasSession = Object.keys(localStorage).some((k) => /^sb-.*-auth-token$/.test(k));
+      if (CFG.supabaseUrl && CFG.supabaseKey && !hasSession && !CFG.cacheNamespace) clearSandbox();
+    }
     loadLocal();
     rebuild();
+    if (SANDBOX) {
+      // Eerste keer: beginnen met de kopie van de echte stand (klaargezet via Instellingen)
+      if (!events.length) {
+        let seed = null;
+        try { seed = JSON.parse(localStorage.getItem(SEED_KEY) || 'null'); } catch { seed = null; }
+        dispatch('reset', { state: seed ? normalize(seed) : normalize(templateState()) }, 'test-start');
+      }
+      processCredits();
+      render();
+      return;
+    }
     if (SYNC) {
       render();
       await startSync();

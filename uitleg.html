@@ -273,6 +273,32 @@
           <div class="tip"><span class="ic">💡</span><div><b>Richtbedrag per maand</b> werkt per soort potje anders: bij een potje <i>zonder dak</i> is het het vaste bedrag per maand; bij een potje <i>met dak</i> is het het maximum dat per maand wordt aangevuld (0 = in één keer tot het dak).</div></div>
         </section>
 
+        <!-- Test-dashboard -->
+        <section class="card help-section" id="testen" data-title="Test-dashboard" data-icon="🧪">
+          <h2><span class="i">🧪</span>Test-dashboard</h2>
+          <p class="lead">Een kopie van het dashboard om dingen veilig uit te proberen.</p>
+          <p>Het test-dashboard werkt <b>precies hetzelfde</b> als het echte, maar alles wat je erin doet is fictief:</p>
+          <ul>
+            <li>Het <b>echte dashboard verandert niet</b>.</li>
+            <li>Je partner ziet er <b>niets</b> van: het test-dashboard wordt niet gedeeld en staat alleen op het apparaat waarop je test.</li>
+            <li>Je herkent het aan de <b>paarse kleur</b> en de balk bovenaan met 🧪.</li>
+          </ul>
+          <h3>Openen</h3>
+          <ol class="steps">
+            <li>Ga naar <span class="kbd">⚙️ Instellingen</span> en scrol naar <b>🧪 Test-dashboard</b>.</li>
+            <li>Tik op <span class="kbd">🧪 Open test-dashboard</span>. Je begint met een kopie van de stand van dat moment.</li>
+            <li>Heb je al eerder getest, dan kies je of je verdergaat met je vorige test of opnieuw begint.</li>
+          </ol>
+          <h3>Handig om te testen</h3>
+          <dl class="def">
+            <dt>Doe alsof het is…</dt><dd>Kies een datum in de paarse balk. Zo zie je bijvoorbeeld wat er op de 25e gebeurt, of hoe het er over een paar maanden uitziet. Elke maandinleg tot die datum wordt fictief geboekt.</dd>
+            <dt>↺ Opnieuw beginnen</dt><dd>Wist alles wat je in het test-dashboard hebt gedaan en begint weer met de gekopieerde stand.</dd>
+            <dt>← Echt dashboard</dt><dd>Terug naar het echte, gedeelde dashboard.</dd>
+          </dl>
+          <div class="tip"><span class="ic">💡</span><div>Probeer bijvoorbeeld eerst in het test-dashboard hoe een nieuwe verdeling of een extra potje uitpakt, voordat je het in het echte dashboard doet.</div></div>
+          <div class="warn-box"><span class="ic">⚠️</span><div>Het test-dashboard bevat een kopie van jullie echte bedragen. Bij uitloggen wordt het gewist.</div></div>
+        </section>
+
         <!-- Mobiel -->
         <section class="card help-section" id="mobiel" data-title="Op je telefoon" data-icon="📱">
           <h2><span class="i">📱</span>Op je telefoon</h2>
@@ -402,7 +428,7 @@
           }
         });
         empty.style.display = shown ? 'none' : 'block';
-        document.querySelectorAll('.warn-box').forEach((w) => { w.hidden = !!q; });
+        document.querySelectorAll('main > .warn-box').forEach((w) => { w.hidden = !!q; });
       }, 120);
     });
   })();

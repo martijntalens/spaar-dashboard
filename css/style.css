@@ -588,3 +588,29 @@ body.locked { overflow: hidden; }
 @media (max-width: 700px) {
   .who.is-sync { width: auto; }
 }
+
+/* ==========================================================================
+   Test-dashboard (?test=1)
+   ========================================================================== */
+body.sandbox {
+  --accent: #6a4ce2;
+  --accent-soft: #ece8fc;
+  background-image: repeating-linear-gradient(135deg, transparent 0 22px, color-mix(in srgb, #6a4ce2 4%, transparent) 22px 44px);
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) body.sandbox { --accent: #9887ef; --accent-soft: #241d45; --accent-ink: #120c2e; }
+}
+body.sandbox .inbox { background: linear-gradient(135deg, #5b3fd6 0%, #8a6cf0 100%); }
+body.sandbox .inbox .btn-primary { color: #3b2596; }
+body.sandbox .brand-logo { background: var(--accent); }
+.sandbox-banner { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); flex-wrap: wrap; position: sticky; top: 8px; z-index: 15; box-shadow: 0 6px 20px rgba(60, 30, 150, .12); }
+.sandbox-banner .grow { min-width: 220px; }
+.sim-date { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-secondary); white-space: nowrap; }
+.sim-date .input { width: auto; padding: 5px 8px; font-size: 13px; }
+@media (max-width: 700px) {
+  .sandbox-banner { top: 4px; padding: 10px 12px; }
+  .sandbox-banner .grow { flex: 1 1 calc(100% - 40px); }
+  .sim-date { flex: 1 1 100%; justify-content: space-between; }
+  .sim-date .input { font-size: 16px; }
+  .sandbox-banner .btn { flex: 1; margin-left: 0 !important; }
+}
