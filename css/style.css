@@ -645,3 +645,28 @@ body.sandbox .brand-logo { background: var(--accent); }
   .ov-ctrl .input { font-size: 16px; }
   .ov-confirm-btns .btn { flex: 1; }
 }
+
+/* ==========================================================================
+   Geplande overboekingen: melding, formulier, instellingen
+   ========================================================================== */
+.plan-banner { flex-wrap: wrap; border-color: color-mix(in srgb, var(--warning) 55%, transparent); background: color-mix(in srgb, var(--warning) 12%, var(--surface-1)); }
+.plan-banner .grow { min-width: 240px; }
+.plan-flow { font-size: 13px; color: var(--text-secondary); margin-top: 2px; }
+.plan-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.split-row { display: grid; grid-template-columns: 1fr 130px 40px; gap: 6px; margin-bottom: 6px; align-items: center; }
+.split-row .btn-icon[hidden] { visibility: hidden; display: inline-flex; }
+.split-total { font-size: 13px; color: var(--text-secondary); margin-top: 6px; }
+.sp-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); }
+.sp-row:first-child { border-top: 0; }
+.sp-info { min-width: 0; font-size: 14px; }
+.sp-btns { display: flex; gap: 4px; flex: none; }
+@media (max-width: 700px) {
+  .plan-banner { padding-right: 14px; }
+  .plan-btns { width: 100%; }
+  .plan-banner .plan-btns .btn { flex: 1 1 auto; margin-left: 0; }
+  .plan-banner .plan-btns .btn-primary { flex-basis: 100%; }
+  .split-row { grid-template-columns: 1fr 110px 40px; }
+  .sp-row { flex-direction: column; }
+  .sp-btns { width: 100%; }
+  .sp-btns .btn:first-child { flex: 1; }
+}

@@ -225,14 +225,28 @@
         <!-- Gepland -->
         <section class="card help-section" id="gepland" data-title="Geplande overboekingen" data-icon="🗓️">
           <h2><span class="i">🗓️</span>Geplande overboekingen</h2>
-          <p>Voor geld dat er aan komt maar er nog niet is, bijvoorbeeld een verkoop van beleggingen of vakantiegeld in mei.</p>
+          <p class="lead">Voor geld dat nog binnenkomt of nog verschoven moet worden: salaris, een bonus, vakantiegeld, een teruggaaf, of geld van het ene potje naar het andere.</p>
+          <h3>Een overboeking plannen</h3>
+          <p>Tik op <span class="kbd">+ Plannen</span> bij <i>Geplande overboekingen</i> op het dashboard, of ga naar <span class="kbd">⚙️ Instellingen</span> → <b>🗓️ Geplande overboekingen</b> → <span class="kbd">+ Overboeking plannen</span>.</p>
           <ol class="steps">
-            <li>Tik op <span class="kbd">+ Plannen</span> en vul omschrijving, bedrag, van/naar en verwachte datum in. Kies bij <i>Van</i> “Buiten (extern)” als het geld van buiten komt.</li>
-            <li>Het bedrag telt mee in de <b>fictieve stand</b> (het gearceerde deel van de balk).</li>
-            <li>Is de datum voorbij, dan vraagt het dashboard bovenaan of het geld binnen is.</li>
-            <li>Tik op <span class="kbd">✓ Uitvoeren</span> (of <span class="kbd">Ja, afronden</span>) om het echt te boeken.</li>
+            <li><b>Omschrijving</b>: bijvoorbeeld “Bonus maart”. Laat je het leeg, dan wordt de soort gebruikt.</li>
+            <li><b>Geplande datum</b> (optioneel): wanneer je het geld verwacht. Weet je het nog niet, laat het dan leeg.</li>
+            <li><b>Waar komt het vandaan?</b> Kies <span class="kbd">💼 Van buiten</span> en de soort (salaris, bonus, vakantiegeld, 13e maand, teruggaaf Belastingdienst, verkoop/uitbetaling of overig), of <span class="kbd">🏦 Van rekening / potje</span> en welke.</li>
+            <li><b>Waar gaat het naartoe?</b> Kies een rekening of potje en het bedrag. Met <span class="kbd">+ Nog een rekening of potje</span> verdeel je het over meerdere bestemmingen, bijvoorbeeld € 1.000 naar de belegging en € 500 naar vakantie. Kies <i>Te verdelen</i> als jullie het later samen willen verdelen.</li>
+            <li>Tik op <span class="kbd">Plannen</span>.</li>
           </ol>
-          <p>Per ongeluk uitgevoerd? Draai de boeking terug via <a href="#geschiedenis">Geschiedenis</a>: de planning komt dan terug.</p>
+          <p>Geplande bedragen tellen mee in de <b>fictieve stand</b> (het gearceerde deel van de balken).</p>
+          <h3>Op de geplande datum: “Is dit gedaan?”</h3>
+          <p>Vanaf de geplande datum staat bovenaan het dashboard een oranje vak met de vraag <b>Is dit gedaan?</b>, met waar het geld vandaan komt en waar het heen gaat.</p>
+          <dl class="def">
+            <dt>✓ Ja, gedaan — toevoegen</dt><dd>De bedragen worden direct op de juiste rekeningen en potjes gezet (en bij “van rekening / potje” van de bron afgehaald). De planning verdwijnt en staat als boeking in de Geschiedenis.</dd>
+            <dt>Aanpassen</dt><dd>Kwam er een ander bedrag binnen, of moet het anders verdeeld worden? Pas het eerst aan en bevestig daarna.</dd>
+            <dt>Nog niet</dt><dd>De vraag verdwijnt tot morgen (op dit apparaat). Het vak komt terug tot de planning is gedaan of verwijderd.</dd>
+          </dl>
+          <p>Zonder datum, of eerder dan gepland? Gebruik <span class="kbd">✓ Gedaan — toevoegen</span> bij de planning in de lijst op het dashboard.</p>
+          <p>Per ongeluk toegevoegd? Draai de boeking terug via <a href="#geschiedenis">Geschiedenis</a>: de planning komt dan terug.</p>
+          <h3>Aanpassen of verwijderen</h3>
+          <p>Bij elke planning (op het dashboard en in Instellingen) staan <span class="kbd">Aanpassen</span> en verwijderen (🗑). Alleen het totaalbedrag wijzigen kan ook via <a href="#instellingen">Instellingen → 💶 Bedragen aanpassen</a>.</p>
         </section>
 
         <!-- Actiepunten & afspraken -->
@@ -264,6 +278,7 @@
             <dt>Bedrag per maand &amp; dag</dt><dd>Hoeveel er elke maand bij <i>Te verdelen</i> komt, en op welke dag.</dd>
             <dt>Minimaal naar belegging</dt><dd>Het afgesproken minimum per maand. Wordt gebruikt in het voorstel en de waarschuwingen.</dd>
             <dt>💶 Bedragen aanpassen</dt><dd>Hier kun je elk bedrag uit het dashboard overschrijven met een nieuwe waarde: elk saldo, <i>Te verdelen</i> en de bedragen van geplande overboekingen. Typ de nieuwe waarde, tik op <span class="kbd">Bedrag wijzigen</span> en bevestig met <span class="kbd">Ja, wijzigen</span> bij <i>Weet je het zeker?</i>. <b>Let op: de huidige waarde wordt overschreven.</b> Totalen, kleuren, prognoses en grafieken worden automatisch opnieuw berekend. Met <span class="kbd">↶ Terug naar vorige waarde</span> (ook met bevestiging) maak je de laatste wijziging ongedaan. Elke wijziging staat in de Geschiedenis.</dd>
+            <dt>🗓️ Geplande overboekingen</dt><dd>Plannen, aanpassen en verwijderen van overboekingen: bron (van buiten of van een rekening/potje), datum en één of meer bestemmingen. Zie <a href="#gepland">Geplande overboekingen</a>.</dd>
             <dt>Groen / oranje vanaf</dt><dd>De grenzen voor de <a href="#kleuren">kleuren</a>.</dd>
             <dt>Rekeningen &amp; potjes</dt><dd>Per potje: icoon, naam, soort doel, doelbedrag, richtbedrag per maand, prioriteit (lager = eerder) en toelichting. Met <span class="kbd">+ Nieuw potje</span> voeg je er een toe. Verwijderen kan alleen als het potje leeg is.</dd>
             <dt>Extra afspraken</dt><dd>Jullie spelregels, één per regel.</dd>

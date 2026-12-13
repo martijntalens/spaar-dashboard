@@ -95,7 +95,27 @@
     delete s.snapshots; delete s.who;
     if (!s.accounts.some((a) => a.kind === 'invest')) s.accounts.unshift(t.accounts[0]);
     if (!s.lastCreditMonth) s.lastCreditMonth = lastPassedCreditMonth(s.settings.creditDay);
+    s.pending = s.pending.map(normalizePending).filter(Boolean);
     return s;
+  }
+
+  /* ---------- geplande overboekingen ---------- */
+  const UN = '__un'; // bestemming "Te verdelen"
+  const SOURCE_KINDS = ['Salaris', 'Bonus', 'Vakantiegeld', '13e maand', 'Teruggaaf Belastingdienst', 'Verkoop / uitbetaling', 'Overig'];
+  /** Planning in vaste vorm: bron (extern of rekening) + één of meer bestemmingen.
+      Oude planningen (from/to/amount) worden omgezet. amount/from/to blijven als afgeleide velden bestaan. */
+  function normalizePending(p) {
+    if (!p) return null;
+    const q = { ...p };
+    let splits = Array.isArray(q.splits) && q.splits.length ? q.splits : [{ to: q.to || UN, amount: q.amount }];
+    splits = splits.map((x) => ({ to: x.to || UN, amount: r2(x.amount) }));
+    if (splits.length > 1) splits = splits.filter((x) => x.amount > 0);
+    q.splits = splits;
+    if (!q.source) q.source = q.from ? { type: 'account', id: q.from } : { type: 'extern', kind: 'Overig' };
+    q.from = q.source.type === 'account' ? q.source.id : null;
+    q.amount = sum(q.splits, (x) => x.amount);
+    q.to = q.splits[0]?.to || UN;
+    return q;
   }
 
   /* ==========================================================================
@@ -138,14 +158,32 @@
         applyEntry(s, e, -1);
         e.undone = true;
         e.undoneBy = p.who || '';
-        if (e.pendingRestore && !s.pending.some((x) => x.id === e.pendingRestore.id)) s.pending.push(e.pendingRestore);
+        if (e.pendingRestore && !s.pending.some((x) => x.id === e.pendingRestore.id)) s.pending.push(normalizePending(e.pendingRestore));
         return s;
       }
-      case 'pending.add': if (p.item) s.pending.push(p.item); return s;
+      case 'pending.add': if (p.item && !s.pending.some((x) => x.id === p.item.id)) s.pending.push(normalizePending(p.item)); return s;
+      case 'pending.update': {
+        const i = s.pending.findIndex((x) => x.id === p.item?.id);
+        if (i >= 0) s.pending[i] = normalizePending({ ...p.item, prevAmount: null });
+        return s;
+      }
       case 'pending.remove': s.pending = s.pending.filter((x) => x.id !== p.id); return s;
       case 'pending.amount': {
-        const it = s.pending.find((x) => x.id === p.id);
-        if (it) { it.amount = r2(p.amount); it.prevAmount = p.prev == null ? null : r2(p.prev); it.changedBy = p.who || ''; it.changedAt = p.date || ''; }
+        const i = s.pending.findIndex((x) => x.id === p.id);
+        if (i < 0) return s;
+        const it = s.pending[i];
+        const target = r2(p.amount);
+        // nieuw totaal naar rato over de bestemmingen verdelen; afrondingsverschil bij de laatste
+        if (it.splits.length === 1 || !it.amount) it.splits = [{ to: it.splits[0].to, amount: target }];
+        else {
+          let rest = target;
+          it.splits = it.splits.map((x, k, arr) => {
+            const v = k === arr.length - 1 ? r2(rest) : r2((x.amount / it.amount) * target);
+            rest = r2(rest - v);
+            return { to: x.to, amount: v };
+          });
+        }
+        s.pending[i] = normalizePending({ ...it, prevAmount: p.prev == null ? null : r2(p.prev), changedBy: p.who || '', changedAt: p.date || '' });
         return s;
       }
       case 'todo.add': if (p.item) s.todos.push(p.item); return s;
@@ -169,7 +207,7 @@
         const a = s.accounts.find((x) => x.id === p.id);
         if (a && a.kind === 'pot' && !a.balance) {
           s.accounts = s.accounts.filter((x) => x.id !== p.id);
-          s.pending = s.pending.filter((x) => x.from !== p.id && x.to !== p.id);
+          s.pending = s.pending.filter((x) => x.from !== p.id && !x.splits.some((d) => d.to === p.id));
         }
         return s;
       }
@@ -243,7 +281,11 @@
   }
 
   /** Effect van geplande overboekingen op een rekening (fictieve stand) */
-  const pendingFor = (id) => sum(state.pending, (p) => (p.to === id ? p.amount : 0) - (p.from === id ? p.amount : 0));
+  const pendingFor = (id) => sum(state.pending, (p) => sum(p.splits.filter((x) => x.to === id), (x) => x.amount) - (p.from === id ? p.amount : 0));
+  const destName = (id) => (id === UN ? 'Te verdelen' : acc(id)?.name || 'onbekend');
+  const sourceLabel = (p) => (p.source?.type === 'account' ? acc(p.source.id)?.name || 'onbekend' : `Van buiten (${p.source?.kind || 'Overig'})`);
+  const splitsText = (p) => p.splits.map((x) => `${eur(x.amount)} naar ${destName(x.to)}`).join(', ');
+  const snoozeKey = (id) => `${NS}:snooze:${id}`;
 
   function creditDate(y, m) {
     const dim = new Date(y, m + 1, 0).getDate();
@@ -410,7 +452,7 @@
     persistLocal();
     render();
     if ($('#dlg-distribute').open) updateDist(false);
-    if ($('#dlg-settings').open && !$$('[data-ov-input]').some((i) => i.value)) renderOverrides();
+    if ($('#dlg-settings').open) { renderSettingsPending(); if (!$$('[data-ov-input]').some((i) => i.value)) renderOverrides(); }
     const mine = String(row.created_by || '').toLowerCase() === me.email;
     const isCredit = row.type === 'booking' && row.payload?.entry?.type === 'credit';
     if (isCredit && !freshCredits.some((e) => e.id === row.id)) { freshCredits.push(row.payload.entry); renderBanner(); }
@@ -691,9 +733,21 @@
         <button class="btn btn-ghost btn-sm" data-action="dismiss-banner" aria-label="Sluiten">✕</button></div>`);
     }
     const t = iso(today());
-    for (const p of state.pending.filter((p) => p.date && p.date <= t)) {
-      out.push(`<div class="banner"><span style="font-size:20px">⏰</span><div class="grow"><b>${esc(p.label)}</b> (${eur(p.amount)}) stond gepland voor ${fmtDate(p.date)}. Is het geld binnen?</div>
-        <button class="btn btn-primary btn-sm" data-action="exec-pending" data-id="${p.id}">Ja, afronden</button></div>`);
+    // Op en na de geplande datum: "Is dit gedaan?" (‘Nog niet’ verbergt de vraag tot morgen, op dit apparaat)
+    for (const p of state.pending.filter((p) => p.date && p.date <= t && localStorage.getItem(snoozeKey(p.id)) !== t)) {
+      const late = p.date < t ? ` (${dayDiff(parseISO(p.date), today())} ${dayDiff(parseISO(p.date), today()) === 1 ? 'dag' : 'dagen'} geleden)` : ' (vandaag)';
+      out.push(`<div class="banner plan-banner">
+        <span style="font-size:20px" aria-hidden="true">⏰</span>
+        <div class="grow">
+          <b>Is dit gedaan?</b> ${esc(p.label)} · <b class="num">${eur(p.amount)}</b> · gepland op ${fmtDate(p.date)}${late}
+          <div class="plan-flow">${esc(sourceLabel(p))} → ${esc(splitsText(p))}</div>
+        </div>
+        <div class="plan-btns">
+          <button class="btn btn-primary btn-sm" data-action="exec-pending" data-id="${p.id}">✓ Ja, gedaan — toevoegen</button>
+          <button class="btn btn-sm" data-action="edit-pending" data-id="${p.id}">Aanpassen</button>
+          <button class="btn btn-sm" data-action="snooze-pending" data-id="${p.id}">Nog niet</button>
+        </div>
+      </div>`);
     }
     $('#banner').innerHTML = out.join('');
   }
@@ -1006,19 +1060,25 @@
   }
 
   /* ---------- plannen, actiepunten, afspraken ---------- */
-  function renderPending() {
+  function pendingWhen(p) {
     const t = iso(today());
-    const name = (id) => (id ? esc(acc(id)?.name || id) : 'buiten (extern)');
+    if (!p.date) return 'Datum nog open';
+    if (p.date <= t) return `<b style="color:var(--warning-ink)">Gepland op ${fmtDate(p.date)} · is dit gedaan?</b>`;
+    return `Gepland op ${fmtDate(p.date, true)}`;
+  }
+  function renderPending() {
     const items = state.pending.slice().sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
     const inv = investAcc();
     $('#pending').innerHTML = items.length ? items.map((p) => `
       <li>
         <div class="grow">
           <div><b>${esc(p.label)}</b></div>
-          <div class="s">${name(p.from)} → ${name(p.to)} · ${p.date ? `${p.date <= t ? '<b style="color:var(--warning-ink)">verwacht ' : 'verwacht '}${fmtDate(p.date)}${p.date <= t ? '</b>' : ''}` : 'datum nog open'}</div>
+          <div class="s">${pendingWhen(p)}</div>
+          <div class="s">${esc(sourceLabel(p))} → ${esc(splitsText(p))}</div>
           ${p.note ? `<div class="s">${esc(p.note)}</div>` : ''}
-          <div style="display:flex;gap:6px;margin-top:6px">
-            <button class="btn btn-sm" data-action="exec-pending" data-id="${p.id}">✓ Uitvoeren</button>
+          <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+            <button class="btn btn-sm" data-action="exec-pending" data-id="${p.id}">✓ Gedaan — toevoegen</button>
+            <button class="btn btn-sm" data-action="edit-pending" data-id="${p.id}">Aanpassen</button>
             <button class="btn btn-sm btn-ghost" data-action="del-pending" data-id="${p.id}">Verwijderen</button>
           </div>
         </div>
@@ -1355,49 +1415,165 @@
     });
   }
 
-  function accountOptions(sel, withExtern) {
-    return (withExtern ? `<option value="">Buiten (extern)</option>` : '') +
-      ordered().map((a) => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
+  /* ---------- planformulier: toevoegen en aanpassen ---------- */
+  function destOptions(sel, exclude) {
+    return ordered().filter((a) => a.id !== exclude).map((a) => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${esc(a.emoji)} ${esc(a.name)}</option>`).join('') +
+      `<option value="${UN}" ${sel === UN ? 'selected' : ''}>💶 Te verdelen (later verdelen)</option>`;
   }
-  function openPendingForm() {
+  function splitRow(to, amount) {
+    return `<div class="split-row">
+      <select class="input" data-split-to aria-label="Naar rekening of potje">${destOptions(to)}</select>
+      <div class="money"><input class="input num" data-split-amt inputmode="decimal" placeholder="0" value="${amount ? String(amount).replace('.', ',') : ''}" aria-label="Bedrag"></div>
+      <button type="button" class="btn btn-ghost btn-icon" data-split-del aria-label="Bestemming verwijderen">✕</button>
+    </div>`;
+  }
+
+  /** Formulier voor een nieuwe of bestaande planning (id = bestaande) */
+  function openPendingForm(id) {
+    const ex = id ? state.pending.find((x) => x.id === id) : null;
+    const src = ex?.source || { type: 'extern', kind: 'Overig' };
+    const splits = ex?.splits?.length ? ex.splits : [{ to: investAcc().id, amount: '' }];
     openSimple(`
-      <div class="modal-head"><h2>Overboeking plannen</h2><button class="btn btn-ghost btn-icon" data-action="close" aria-label="Sluiten">✕</button></div>
+      <div class="modal-head"><h2>${ex ? 'Planning aanpassen' : 'Overboeking plannen'}</h2><button class="btn btn-ghost btn-icon" data-action="close" aria-label="Sluiten">✕</button></div>
       <div class="modal-body">
-        <div class="field"><label for="p-label">Omschrijving</label><input class="input" id="p-label" placeholder="bijv. Vakantiegeld mei"></div>
-        <div class="row2">
-          <div class="field"><label for="p-amt">Bedrag</label><div class="money"><input class="input num" id="p-amt" inputmode="decimal" placeholder="0"></div></div>
-          <div class="field"><label for="p-date">Verwachte datum</label><input class="input" type="date" id="p-date"></div>
+        <div class="field"><label for="p-label">Omschrijving</label><input class="input" id="p-label" value="${esc(ex?.label || '')}" placeholder="bijv. Bonus maart"></div>
+        <div class="field"><label for="p-date">Geplande datum (optioneel)</label><input class="input" type="date" id="p-date" value="${esc(ex?.date || '')}">
+          <div class="hint">Op en na deze datum vraagt het dashboard: <i>“Is dit gedaan?”</i></div></div>
+
+        <div class="field"><span class="lbl">Waar komt het geld vandaan?</span>
+          <div class="seg-ctl" id="p-srctype" style="margin-bottom:8px">
+            <button type="button" data-v="extern" aria-pressed="${src.type === 'extern'}">💼 Van buiten</button>
+            <button type="button" data-v="account" aria-pressed="${src.type === 'account'}">🏦 Van rekening / potje</button>
+          </div>
+          <div id="p-src-extern" ${src.type === 'extern' ? '' : 'hidden'}>
+            <select class="input" id="p-kind" aria-label="Soort inkomsten">${SOURCE_KINDS.map((k) => `<option ${k === src.kind ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select>
+          </div>
+          <div id="p-src-account" ${src.type === 'account' ? '' : 'hidden'}>
+            <select class="input" id="p-from" aria-label="Van rekening of potje">${ordered().map((a) => `<option value="${a.id}" ${a.id === src.id ? 'selected' : ''}>${esc(a.emoji)} ${esc(a.name)} (${eur(a.balance)})</option>`).join('')}</select>
+          </div>
+          <div class="hint" id="p-src-hint" style="margin-top:6px"></div>
         </div>
-        <div class="row2">
-          <div class="field"><label for="p-from">Van</label><select class="input" id="p-from">${accountOptions('', true)}</select></div>
-          <div class="field"><label for="p-to">Naar</label><select class="input" id="p-to">${accountOptions(investAcc().id, false)}</select></div>
+
+        <div class="field"><span class="lbl">Waar gaat het naartoe?</span>
+          <div id="p-splits">${splits.map((x) => splitRow(x.to, x.amount)).join('')}</div>
+          <button type="button" class="btn btn-sm" id="p-add-split" style="align-self:flex-start">+ Nog een rekening of potje</button>
+          <div class="split-total" id="p-total"></div>
         </div>
-        <div class="field"><label for="p-note">Notitie</label><input class="input" id="p-note"></div>
-        <div class="hint">Geplande bedragen tellen mee in de fictieve stand (gearceerd in de balken).</div>
+
+        <div class="field"><label for="p-note">Notitie (optioneel)</label><input class="input" id="p-note" value="${esc(ex?.note || '')}"></div>
+        <div class="hint">Geplande bedragen tellen mee in de fictieve stand (gearceerd in de balken). Bij <b>Gedaan — toevoegen</b> worden de bedragen direct op de juiste rekeningen en potjes gezet.</div>
       </div>
-      <div class="modal-foot"><span></span><div style="display:flex;gap:8px"><button class="btn" data-action="close">Annuleren</button><button class="btn btn-primary" data-action="submit">Plannen</button></div></div>`,
+      <div class="modal-foot"><span></span><div style="display:flex;gap:8px"><button class="btn" data-action="close">Annuleren</button><button class="btn btn-primary" data-action="submit">${ex ? 'Opslaan' : 'Plannen'}</button></div></div>`,
     () => {
-      const amount = parseAmount($('#p-amt').value);
-      const label = $('#p-label').value.trim();
-      const from = $('#p-from').value || null, to = $('#p-to').value;
-      if (!label || !(amount > 0)) { toast('Vul omschrijving en bedrag in.'); return false; }
-      if (from === to) { toast('Van en naar zijn hetzelfde.'); return false; }
-      dispatch('pending.add', { item: { id: uid(), label, amount, from, to, date: $('#p-date').value || null, note: $('#p-note').value.trim() } });
-      render(); toast('Overboeking gepland');
+      const f = readPendingForm();
+      if (f.error) { toast(f.error); return false; }
+      const item = { id: ex?.id || uid(), label: f.label, date: f.date, source: f.source, splits: f.splits, note: f.note };
+      dispatch(ex ? 'pending.update' : 'pending.add', { item });
+      if (ex) localStorage.removeItem(snoozeKey(ex.id));
+      render();
+      if ($('#dlg-settings').open) { renderSettingsPending(); renderOverrides(); }
+      toast(ex ? 'Planning bijgewerkt' : 'Overboeking gepland');
       return true;
     });
+
+    const dlg = $('#dlg-simple');
+    const update = () => {
+      const isExt = $('#p-srctype [aria-pressed="true"]').dataset.v === 'extern';
+      $('#p-src-extern').hidden = !isExt;
+      $('#p-src-account').hidden = isExt;
+      const kind = $('#p-kind').value;
+      const from = acc($('#p-from').value);
+      $('#p-src-hint').textContent = isExt
+        ? (kind === 'Teruggaaf Belastingdienst' ? 'Afspraak: een teruggaaf gaat naar de beleggingsrekening.' : 'Geld dat van buiten binnenkomt, zoals salaris of een bonus.')
+        : `Het geld gaat van ${from?.name || '…'} af (nu ${eur(from?.balance || 0)}).`;
+      const rows = $$('.split-row', dlg);
+      rows.forEach((r) => { $('[data-split-del]', r).hidden = rows.length === 1; });
+      const total = sum(rows, (r) => parseAmount($('[data-split-amt]', r).value));
+      const clash = !isExt && rows.some((r) => $('[data-split-to]', r).value === $('#p-from').value);
+      $('#p-total').innerHTML = `Totaal: <b class="num">${eur(total)}</b>${rows.length > 1 ? ` verdeeld over ${rows.length} bestemmingen` : ''}` +
+        (clash ? ' · <span style="color:var(--critical-ink)">van en naar zijn hetzelfde</span>' : '') +
+        (!isExt && from && total > from.balance ? ` · <span style="color:var(--warning-ink)">meer dan het huidige saldo</span>` : '');
+    };
+    $('#p-srctype').addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-v]'); if (!b) return;
+      $$('#p-srctype button').forEach((x) => x.setAttribute('aria-pressed', x === b));
+      update();
+    });
+    $('#p-kind').addEventListener('change', () => {
+      if ($('#p-kind').value === 'Teruggaaf Belastingdienst') { const first = $('.split-row [data-split-to]', dlg); if (first) first.value = investAcc().id; }
+      update();
+    });
+    $('#p-from').addEventListener('change', update);
+    $('#p-add-split').addEventListener('click', () => {
+      $('#p-splits').insertAdjacentHTML('beforeend', splitRow(UN, ''));
+      update();
+      $$('.split-row [data-split-amt]', dlg).pop().focus();
+    });
+    $('#p-splits').addEventListener('click', (ev) => {
+      const del = ev.target.closest('[data-split-del]');
+      if (del && $$('.split-row', dlg).length > 1) { del.closest('.split-row').remove(); update(); }
+    });
+    $('#p-splits').addEventListener('input', update);
+    $('#p-splits').addEventListener('change', update);
+    update();
   }
+
+  function readPendingForm() {
+    const dlg = $('#dlg-simple');
+    const isExt = $('#p-srctype [aria-pressed="true"]').dataset.v === 'extern';
+    const source = isExt ? { type: 'extern', kind: $('#p-kind').value } : { type: 'account', id: $('#p-from').value };
+    const merged = {};
+    for (const r of $$('.split-row', dlg)) {
+      const to = $('[data-split-to]', r).value;
+      const v = parseAmount($('[data-split-amt]', r).value);
+      if (v > 0) merged[to] = r2((merged[to] || 0) + v);
+    }
+    const splits = Object.entries(merged).map(([to, amount]) => ({ to, amount }));
+    if (!splits.length) return { error: 'Vul minstens één bedrag in.' };
+    if (!isExt && splits.some((x) => x.to === source.id)) return { error: 'Van en naar zijn hetzelfde.' };
+    const label = $('#p-label').value.trim() || (isExt ? source.kind : `${acc(source.id)?.name} → ${destName(splits[0].to)}`);
+    return { label, date: $('#p-date').value || null, source, splits, note: $('#p-note').value.trim() };
+  }
+
+  /** Planning uitvoeren: bedragen direct op de juiste rekeningen/potjes zetten */
   function execPending(id) {
     const p = state.pending.find((x) => x.id === id);
     if (!p) return;
-    const from = p.from ? acc(p.from) : null;
+    const from = p.source?.type === 'account' ? acc(p.source.id) : null;
     if (from && from.balance < p.amount && !confirm(`${from.name} heeft maar ${eur(from.balance)}. Toch uitvoeren?`)) return;
-    const deltas = { [p.to]: p.amount };
-    if (p.from) deltas[p.from] = -p.amount;
-    const e = record({ type: p.from ? 'transfer' : 'deposit', title: p.label, note: p.note, deltas, pendingRestore: clone(p) });
+    const deltas = {};
+    let unalloc = 0;
+    for (const x of p.splits) {
+      if (x.to === UN) unalloc = r2(unalloc + x.amount);
+      else if (acc(x.to)) deltas[x.to] = r2((deltas[x.to] || 0) + x.amount);
+    }
+    if (from) deltas[from.id] = r2((deltas[from.id] || 0) - p.amount);
+    const note = [from ? '' : `Van buiten: ${p.source?.kind || 'Overig'}`, p.note].filter(Boolean).join(' · ');
+    const e = record({ type: from ? 'transfer' : 'deposit', title: p.label, note, deltas, unalloc, pendingRestore: clone(p) });
+    localStorage.removeItem(snoozeKey(p.id));
     render();
+    if ($('#dlg-settings').open) { renderSettingsPending(); renderOverrides(); }
     if (!e) return;
-    toast(`${p.label}: ${eur(p.amount)} geboekt`, e.id);
+    toast(`${p.label}: ${eur(p.amount)} toegevoegd`, e.id);
+  }
+
+  /** Lijst met planningen in Instellingen */
+  function renderSettingsPending() {
+    const host = $('#s-pending');
+    if (!host) return;
+    const items = state.pending.slice().sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
+    host.innerHTML = items.length ? items.map((p) => `
+      <div class="sp-row">
+        <div class="sp-info">
+          <b>${esc(p.label)}</b> <span class="num">${eur(p.amount)}</span>
+          <div class="hint">${pendingWhen(p)}</div>
+          <div class="hint">${esc(sourceLabel(p))} → ${esc(splitsText(p))}</div>
+        </div>
+        <div class="sp-btns">
+          <button class="btn btn-sm" data-action="edit-pending" data-id="${p.id}">Aanpassen</button>
+          <button class="btn btn-sm btn-ghost" data-action="del-pending" data-id="${p.id}" aria-label="Verwijderen">🗑</button>
+        </div>
+      </div>`).join('') : '<div class="hint">Nog geen geplande overboekingen.</div>';
   }
 
   function openTodoForm() {
@@ -1464,6 +1640,11 @@
         </div>
         <div id="s-amounts"></div>
 
+        <h3 style="font-size:14px;margin:18px 0 6px">🗓️ Geplande overboekingen</h3>
+        <div class="hint" style="margin-bottom:8px">Plan geld dat nog binnenkomt of verschoven wordt. Kies de bron (van buiten zoals salaris of bonus, of van een rekening/potje), de datum en naar welke rekening(en) of potje(s) het gaat. Op en na de datum vraagt het dashboard <i>“Is dit gedaan?”</i>; met één klik wordt het dan goed verdeeld. Wordt direct opgeslagen.</div>
+        <div id="s-pending"></div>
+        <button class="btn btn-sm" data-action="s-add-pending" style="margin-top:8px">+ Overboeking plannen</button>
+
         <h3 style="font-size:14px;margin:18px 0 6px">Rekeningen &amp; potjes</h3>
         <div class="hint" style="margin-bottom:8px">Richtbedrag p/m: bij potjes zonder dak het vaste bedrag per maand; bij potjes met dak het maximum om per maand aan te vullen (0 = in één keer). Prioriteit: lager = eerder.</div>
         <div style="overflow:auto">
@@ -1510,6 +1691,7 @@
       </div>
       <div class="modal-foot"><span></span><div style="display:flex;gap:8px"><button class="btn" data-action="close">Annuleren</button><button class="btn btn-primary" data-action="s-save">Opslaan</button></div></div>`;
     $('#dlg-settings').showModal();
+    renderSettingsPending();
     renderOverrides();
   }
 
@@ -1736,6 +1918,7 @@
     'open-extra': () => openExtra(),
     'open-settings': () => openSettings(),
     'add-pending': () => openPendingForm(),
+    's-add-pending': () => openPendingForm(),
     'add-todo': () => openTodoForm(),
     'logout': () => logout(),
     'open-sandbox': () => openSandbox(),
@@ -1780,7 +1963,9 @@
 
     // plannen & todo
     'exec-pending': (el) => execPending(el.dataset.id),
-    'del-pending': (el) => { if (!confirm('Geplande overboeking verwijderen?')) return; dispatch('pending.remove', { id: el.dataset.id }); render(); },
+    'del-pending': (el) => { if (!confirm('Geplande overboeking verwijderen?')) return; dispatch('pending.remove', { id: el.dataset.id }); render(); if ($('#dlg-settings').open) { renderSettingsPending(); renderOverrides(); } },
+    'edit-pending': (el) => openPendingForm(el.dataset.id),
+    'snooze-pending': (el) => { localStorage.setItem(snoozeKey(el.dataset.id), iso(today())); renderBanner(); toast('Oké, morgen vragen we het opnieuw.'); },
     'toggle-todo': (el) => { dispatch('todo.set', { id: el.dataset.id, done: el.checked }); renderTodos(); },
     'del-todo': (el) => { dispatch('todo.remove', { id: el.dataset.id }); renderTodos(); },
 
