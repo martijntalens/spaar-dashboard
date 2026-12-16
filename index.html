@@ -43,6 +43,13 @@
     <h2 class="section-title">Beleggingsrekening</h2>
     <section class="card" id="invest"></section>
 
+    <!-- Rendement & projectie -->
+    <h2 class="section-title">Rendement &amp; projectie</h2>
+    <section class="grid-rp">
+      <div class="card" id="returns"></div>
+      <div class="card" id="projection"></div>
+    </section>
+
     <!-- Potjes -->
     <div class="card-title" style="margin:28px 0 12px;flex-wrap:wrap">
       <h2 class="section-title" style="margin:0">Spaarpotjes <span style="text-transform:none;letter-spacing:0;font-weight:500">· op prioriteit</span></h2>
@@ -52,15 +59,15 @@
 
     <!-- Inzicht -->
     <h2 class="section-title">Inzicht</h2>
-    <section class="grid-2">
-      <div class="card">
-        <div class="card-title"><h2>Waar staat ons geld?</h2><span class="sub" id="alloc-total"></span></div>
-        <div id="alloc"></div>
-      </div>
-      <div class="card">
-        <div class="card-title"><h2>Verloop</h2><span class="sub">per dag, na elke boeking</span></div>
-        <div class="chart-wrap" id="trend"></div>
-      </div>
+    <section class="card" style="margin-bottom:16px">
+      <div class="card-title" style="flex-wrap:wrap;gap:8px"><h2>Verloop totaal gespaard &amp; belegd</h2><div class="chips" id="trend-range" role="group" aria-label="Periode"></div></div>
+      <div id="trend-sum"></div>
+      <div class="chart-wrap" id="trend"></div>
+      <div class="legend" id="trend-legend"></div>
+    </section>
+    <section class="card">
+      <div class="card-title"><h2>Waar staat ons geld?</h2><span class="sub" id="alloc-total"></span></div>
+      <div id="alloc"></div>
     </section>
 
     <!-- Plannen & afspraken -->

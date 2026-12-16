@@ -163,6 +163,32 @@
           <p>Een belegging stijgt en daalt in waarde. Met <span class="kbd">📊 Waarde bijwerken</span> vul je de actuele waarde in volgens je bank of broker. Het verschil wordt geboekt als <i>waardeverandering</i> en telt <b>niet</b> mee als inleg.</p>
         </section>
 
+        <!-- Rendement & projectie -->
+        <section class="card help-section" id="rendement" data-title="Rendement & projectie" data-icon="🔮">
+          <h2><span class="i">🔮</span>Rendement &amp; projectie</h2>
+          <p class="lead">Hoeveel de belegging opbrengt, en wat er over een aantal jaar zou kunnen staan bij laag, middel en hoog rendement.</p>
+          <h3>Rendement</h3>
+          <p>Het blok <b>Rendement</b> toont het rendement per jaar, in procenten en (als het berekend is) de koerswinst in euro’s.</p>
+          <dl class="def">
+            <dt>Zelf ingevuld</dt><dd>Tik op <span class="kbd">Aanpassen</span> en vul per jaar het rendement in zoals de bank het toont (na kosten), bijvoorbeeld <i>3,89</i> voor 2026. Een ingevuld percentage gaat altijd voor.</dd>
+            <dt>Berekend</dt><dd>Werk je de waarde regelmatig bij met <span class="kbd">📊 Waarde bijwerken (koers)</span>, dan rekent het dashboard het rendement zelf uit. Inleg telt daarbij <b>niet</b> als winst: een storting telt mee naar de tijd dat het geld belegd was. Voor het lopende jaar staat er <i>tot nu</i> bij.</dd>
+            <dt>Ander jaar</dt><dd>Via <span class="kbd">Aanpassen</span> → <i>Ander jaar toevoegen</i> vul je ook oudere jaren in. Maak een veld leeg om weer het berekende getal te gebruiken.</dd>
+          </dl>
+          <div class="tip"><span class="ic">💡</span><div>Werk de waarde elke maand bij, bijvoorbeeld rond de 25e. Hoe vaker, hoe nauwkeuriger het berekende rendement.</div></div>
+          <h3>Wat als? Projectie</h3>
+          <p>Een rekenvoorbeeld van de beleggingsrekening, vanaf de huidige stand. Alles wat je hier verschuift is <b>alleen om mee te spelen</b>: er wordt niets geboekt.</p>
+          <dl class="def">
+            <dt>Over … jaar</dt><dd>Schuif van 1 tot 30 jaar.</dd>
+            <dt>Inleg per maand</dt><dd>Staat standaard op de vaste inleg uit de <a href="#gepland">terugkerende overboeking</a> (bijv. € 336). Vul een ander bedrag in om te zien wat dat doet: er verschijnt dan een groen vak met het verschil, en een stippellijn met de huidige inleg ter vergelijking. Met <i>terug naar standaard</i> zet je het terug.</dd>
+            <dt>Extra eenmalige inleg</dt><dd>Wat als we nu een extra bedrag inleggen? Wordt bij de startstand opgeteld.</dd>
+            <dt>Rendement per jaar</dt><dd>De percentages voor laag, middel en hoog (standaard 2%, 5% en 8%). Pas ze gerust aan: ze worden voor jullie allebei bewaard. Daarnaast staat het rendement van vorig jaar en dit jaar ter vergelijking.</dd>
+            <dt>Geplande eenmalige overboekingen meenemen</dt><dd>Telt de geplande bedragen naar de beleggingsrekening op bij de startstand (de fictieve stand).</dd>
+            <dt>In euro’s van nu</dt><dd>Corrigeert voor inflatie (standaard 2% per jaar), zodat je ziet wat het bedrag later waard is in de koopkracht van nu.</dd>
+          </dl>
+          <p>In de grafiek zie je drie lijnen (laag, middel, hoog), een grijze stippellijn met <i>alleen inleg, 0% rendement</i>, en het doelbedrag. Een bolletje markeert wanneer een scenario het doel haalt. Beweeg of tik op de grafiek voor de bedragen per maand. De tabel eronder geeft per scenario het eindbedrag, hoeveel daarvan inleg is en hoeveel rendement, en wanneer het doel wordt bereikt.</p>
+          <div class="warn-box"><span class="ic">⚠️</span><div>Een projectie rekent met een vast rendement per jaar. In het echt schommelt rendement, en kan het ook negatief zijn. Gebruik het als rekenvoorbeeld, niet als voorspelling of advies.</div></div>
+        </section>
+
         <!-- Potjes -->
         <section class="card help-section" id="potjes" data-title="Spaarpotjes" data-icon="🫙">
           <h2><span class="i">🫙</span>Spaarpotjes</h2>
@@ -217,7 +243,7 @@
           <h2><span class="i">📊</span>Inzicht</h2>
           <dl class="def">
             <dt>Waar staat ons geld?</dt><dd>Eén balk met alle rekeningen en potjes naast elkaar, met bedrag en percentage. Beweeg (of tik) over een stukje voor details.</dd>
-            <dt>Verloop</dt><dd>Hoe de beleggingsrekening en het spaargeld zich ontwikkelen. Elke dag met een boeking wordt een punt. Beweeg of tik op de grafiek voor de bedragen op die dag.</dd>
+            <dt>Verloop totaal gespaard &amp; belegd</dt><dd>Hoe het totaal zich ontwikkelt, opgebouwd uit drie lagen: beleggingsrekening (blauw), spaarpotjes (oranje) en vrij geld plus <i>te verdelen</i> (grijs). De lijn erboven is het totaal. Elke dag met een boeking is een stap. Kies bovenaan de periode (1 maand, 3 maanden, 1 jaar of alles). Daarboven zie je de groei in die periode, gesplitst in <b>inleg</b> (geld dat erbij kwam) en <b>koers</b> (waardeverandering van de belegging). Beweeg of tik op de grafiek voor de bedragen op een dag.</dd>
           </dl>
         </section>
 

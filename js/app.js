@@ -412,34 +412,37 @@
      ========================================================================== */
   let sb = null;
   let syncState = SYNC ? 'busy' : 'local';
-  let flushing = false;
+  let flushRun = null;      // lopende verzendronde; wie wil wachten, wacht op dezelfde ronde
   let channel = null;
 
   function setSync(s) { syncState = s; renderSyncPill(); }
 
-  async function flush() {
-    if (!SYNC || !sb || !me.email || flushing) { renderSyncPill(); return; }
-    if (!outbox.length) { renderSyncPill(); return; }
-    flushing = true;
-    setSync('busy');
-    try {
-      while (outbox.length) {
-        const id = outbox[0];
-        const ev = events.find((e) => e.id === id);
-        if (ev) {
-          const { error } = await sb.from('events').upsert({ id: ev.id, type: ev.type, payload: ev.payload }, { onConflict: 'id', ignoreDuplicates: true });
-          if (error) throw error;
+  /** Verstuurt de wachtrij. Haalt een id pas uit de wachtrij als díe gebeurtenis verstuurd is
+      (pull() kan de wachtrij tussendoor vervangen; daarom nooit 'de eerste' weghalen). */
+  function flush() {
+    if (!SYNC || !sb || !me.email) { renderSyncPill(); return Promise.resolve(); }
+    if (flushRun) return flushRun;
+    if (!outbox.length) { renderSyncPill(); return Promise.resolve(); }
+    flushRun = (async () => {
+      setSync('busy');
+      try {
+        while (outbox.length) {
+          const id = outbox[0];
+          const ev = events.find((e) => e.id === id);
+          if (ev) {
+            const { error } = await sb.from('events').upsert({ id: ev.id, type: ev.type, payload: ev.payload }, { onConflict: 'id', ignoreDuplicates: true });
+            if (error) throw error;
+          }
+          outbox = outbox.filter((x) => x !== id);
+          persistLocal();
         }
-        outbox.shift();
-        persistLocal();
+        setSync('ok');
+      } catch (e) {
+        console.warn('Synchroniseren mislukt', e);
+        setSync('offline');
       }
-      setSync('ok');
-    } catch (e) {
-      console.warn('Synchroniseren mislukt', e);
-      setSync('offline');
-    } finally {
-      flushing = false;
-    }
+    })().finally(() => { flushRun = null; });
+    return flushRun;
   }
 
   async function pull() {
@@ -652,6 +655,8 @@
     renderInbox();
     renderStats();
     renderInvest();
+    renderReturns();
+    renderProjection();
     renderStatusLegend();
     renderPots();
     renderAlloc();
@@ -999,84 +1004,430 @@
     el.addEventListener('pointerleave', (ev) => { if (ev.pointerType !== 'touch') hide(); });
   }
 
-  /** Stand per dag, teruggerekend uit het logboek (eind van elke dag met een boeking) */
+  /* ==========================================================================
+     Rendement, projectie en verloop
+     ========================================================================== */
+  const fmtPct = (v, d = 2) => `${v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('nl-NL', { minimumFractionDigits: d, maximumFractionDigits: d })}%`;
+  const parsePct = (s) => { const n = parseFloat(String(s ?? '').trim().replace('−', '-').replace('%', '').replace(',', '.')); return Number.isFinite(n) ? n : null; };
+  const DEFAULT_SCEN = { low: 2, mid: 5, high: 8 };
+  const scenarios = () => ({ ...DEFAULT_SCEN, ...(state.settings.scenarios || {}) });
+  const SCEN = [
+    { key: 'low', name: 'Laag', c: 'var(--series-2)' },
+    { key: 'mid', name: 'Middel', c: 'var(--series-1)' },
+    { key: 'high', name: 'Hoog', c: 'var(--series-3)' },
+  ];
+  /** Koersupdate = waardeverandering, geen inleg. Handmatig aangepaste bedragen tellen als inleg/opname. */
+  const isMarket = (e) => e.type === 'correct' && !e.manual;
+  const firstLogDate = () => state.log.map((e) => e.date).filter(Boolean).sort()[0] || iso(today());
+
+  /** Stand van een rekening aan het eind van dag d, teruggerekend vanaf de huidige stand */
+  function balanceAt(id, d) {
+    const a = acc(id);
+    return r2((a?.balance || 0) - sum(state.log.filter((e) => !e.undone && e.date > d), (e) => e.deltas?.[id] || 0));
+  }
+
+  /** Rendement over een jaar (Modified Dietz): koerswinst gedeeld door het gemiddeld belegde vermogen.
+      Stortingen tellen naar rato van de tijd dat ze belegd waren, zodat inleg nooit als winst meetelt. */
+  function calcReturn(year) {
+    const inv = investAcc();
+    const from = [`${year}-01-01`, firstLogDate()].sort()[1];
+    const to = [`${year}-12-31`, iso(today())].sort()[0];
+    if (from > to) return null;
+    const live = state.log.filter((e) => !e.undone && e.date >= from && e.date <= to && e.deltas?.[inv.id]);
+    if (!live.some(isMarket)) return null;
+    const v0 = balanceAt(inv.id, iso(new Date(parseISO(from).getTime() - 86400000)));
+    const v1 = balanceAt(inv.id, to);
+    const span = dayDiff(parseISO(from), parseISO(to)) + 1;
+    const flows = live.filter((e) => !isMarket(e));
+    const net = sum(flows, (e) => e.deltas[inv.id]);
+    const weighted = sum(flows, (e) => e.deltas[inv.id] * (dayDiff(parseISO(e.date), parseISO(to)) + 1) / span);
+    const gain = r2(v1 - v0 - net);
+    const base = v0 + weighted;
+    if (!(base > 0)) return null;
+    return { pct: (gain / base) * 100, gain, from, to };
+  }
+  /** Rendement van een jaar: zelf ingevuld (zoals de bank het toont) gaat voor berekend */
+  function yearReturn(year) {
+    const manual = state.settings.returns?.[year];
+    const calc = calcReturn(year);
+    if (manual != null && Number.isFinite(Number(manual))) return { pct: Number(manual), source: 'manual', calc };
+    if (calc) return { pct: calc.pct, source: 'calc', calc };
+    return null;
+  }
+  function returnYears() {
+    const ys = new Set(Object.keys(state.settings.returns || {}).map(Number));
+    for (let y = Number(firstLogDate().slice(0, 4)); y <= today().getFullYear(); y++) ys.add(y);
+    return [...ys].sort((a, b) => b - a);
+  }
+  const latestReturn = () => returnYears().map((y) => ({ y, r: yearReturn(y) })).find((x) => x.r) || null;
+
+  function renderReturns() {
+    const host = $('#returns');
+    if (!host) return;
+    const inv = investAcc();
+    const cur = today().getFullYear();
+    const main = latestReturn();
+    const lastMarket = state.log.find((e) => !e.undone && isMarket(e) && e.deltas?.[inv.id]);
+    const srcText = (y, r) => (r.source === 'manual' ? 'zelf ingevuld, na kosten (volgens de bank)' : `berekend uit de koersupdates${y === cur ? ', tot nu' : ''}`);
+    host.innerHTML = `
+      <div class="card-title"><h2>Rendement</h2><button class="btn btn-sm" data-action="edit-returns">Aanpassen</button></div>
+      ${main ? `
+        <div class="ret-main">
+          <span class="ret-big num ${main.r.pct < 0 ? 'neg' : ''}">${fmtPct(main.r.pct)}</span>
+          <span class="ret-sub">over ${main.y}<br>${srcText(main.y, main.r)}</span>
+        </div>` : '<div class="hint" style="margin-bottom:10px">Nog geen rendement bekend. Vul het in via <b>Aanpassen</b>, of werk de waarde bij.</div>'}
+      <table class="ret-table">
+        <thead><tr><th>Jaar</th><th class="r">Rendement</th><th>Bron</th><th class="r">Koerswinst</th></tr></thead>
+        <tbody>${returnYears().map((y) => {
+          const r = yearReturn(y);
+          const src = !r ? '<span class="hint">Nog niet bekend</span>'
+            : r.source === 'manual' ? `Zelf ingevuld${r.calc ? `<div class="hint">berekend: ${fmtPct(r.calc.pct)}</div>` : ''}` : `Berekend${y === cur ? ' (tot nu)' : ''}`;
+          return `<tr><td>${y}</td><td class="r num"><b>${r ? fmtPct(r.pct) : '—'}</b></td><td>${src}</td><td class="r num">${r?.calc ? signed(r.calc.gain) : '—'}</td></tr>`;
+        }).join('')}</tbody>
+      </table>
+      <div class="hint" style="margin-top:12px">Laatste koersupdate: <b>${lastMarket ? fmtDate(lastMarket.date, true) : 'nog geen'}</b>. Werk de waarde elke maand bij, dan rekent het dashboard het rendement zelf uit.</div>
+      <button class="btn btn-sm" data-action="open-amount" data-id="${inv.id}" data-tab="correct" style="margin-top:10px">📊 Waarde bijwerken (koers)</button>`;
+  }
+
+  function openReturnsForm() {
+    const cur = today().getFullYear();
+    const R = state.settings.returns || {};
+    const ys = [...new Set([...returnYears(), cur])].sort((a, b) => b - a);
+    openSimple(`
+      <div class="modal-head"><h2>Rendement per jaar</h2><button class="btn btn-ghost btn-icon" data-action="close" aria-label="Sluiten">✕</button></div>
+      <div class="modal-body">
+        <p class="hint" style="margin-top:0">Vul het rendement in zoals de bank het toont (na kosten). Laat een jaar leeg om het dashboard het zelf te laten berekenen uit de koersupdates.</p>
+        ${ys.map((y) => {
+          const c = calcReturn(y);
+          return `<div class="field"><label for="r-${y}">${y}${y === cur ? ' (dit jaar)' : ''}</label>
+            <div class="pct-input"><input class="input num" id="r-${y}" data-year="${y}" inputmode="decimal" value="${R[y] != null ? String(R[y]).replace('.', ',') : ''}" placeholder="${c ? fmtPct(c.pct).replace('%', '') : 'bijv. 3,89'}"><span>%</span></div>
+            ${c ? `<div class="hint">Berekend uit de koersupdates: ${fmtPct(c.pct)}</div>` : ''}</div>`;
+        }).join('')}
+        <div class="field"><label for="r-new">Ander jaar toevoegen</label><input class="input num" id="r-new" type="number" min="2000" max="${cur}" placeholder="bijv. ${cur - 1}"></div>
+      </div>
+      <div class="modal-foot"><span></span><div style="display:flex;gap:8px"><button class="btn" data-action="close">Annuleren</button><button class="btn btn-primary" data-action="submit">Opslaan</button></div></div>`,
+    () => {
+      const returns = {};
+      for (const el of $$('#dlg-simple [data-year]')) {
+        if (el.value.trim() === '') continue;
+        const n = parsePct(el.value);
+        if (n == null || Math.abs(n) > 100) { toast(`Ongeldig percentage bij ${el.dataset.year}`); el.focus(); return false; }
+        returns[el.dataset.year] = n;
+      }
+      dispatch('config', { settings: { returns } });
+      render();
+      toast('Rendement opgeslagen');
+      return true;
+    });
+    const ny = $('#r-new');
+    ny.addEventListener('change', () => {
+      const y = parseInt(ny.value, 10);
+      if (!y || $(`#r-${y}`)) return;
+      ny.closest('.field').insertAdjacentHTML('beforebegin', `<div class="field"><label for="r-${y}">${y}</label><div class="pct-input"><input class="input num" id="r-${y}" data-year="${y}" inputmode="decimal" placeholder="bijv. 3,89"><span>%</span></div></div>`);
+      ny.value = '';
+      $(`#r-${y}`).focus();
+    });
+  }
+
+  /* ---------- projectie ---------- */
+  // Keuzes in het rekenblok gelden alleen op dit apparaat; de scenario-percentages worden gedeeld.
+  const proj = { years: 10, monthly: null, extra: 0, pending: false, real: false, infl: 2 };
+  /** Saldo per maand bij een vast jaarrendement, maandelijks bijgeschreven (rente op rente) */
+  function projSeries(start, monthly, ratePct, months, inflPct = 0) {
+    const rm = Math.pow(1 + ratePct / 100, 1 / 12) - 1;
+    const im = Math.pow(1 + inflPct / 100, 1 / 12);
+    const out = [start];
+    let b = start;
+    for (let k = 1; k <= months; k++) { b = b * (1 + rm) + monthly; out.push(b); }
+    return inflPct ? out.map((v, k) => v / Math.pow(im, k)) : out;
+  }
+  const monthFromNow = (k) => { const d = new Date(today()); d.setDate(1); d.setMonth(d.getMonth() + k); return d; };
+  function readScen() {
+    const sc = scenarios();
+    for (const el of $$('#projection [data-scen]')) { const n = parsePct(el.value); if (n != null && Math.abs(n) <= 50) sc[el.dataset.scen] = n; }
+    return sc;
+  }
+
+  function renderProjection() {
+    const host = $('#projection');
+    if (!host) return;
+    if (!host.dataset.built) {
+      host.dataset.built = '1';
+      host.innerHTML = `
+        <div class="card-title"><h2>Wat als? Projectie</h2><span class="sub">rekenvoorbeeld, geen voorspelling</span></div>
+        <div class="proj-controls">
+          <div class="field"><label for="pj-years">Over <b id="pj-years-v" class="num">${proj.years}</b> jaar</label>
+            <input type="range" id="pj-years" min="1" max="30" step="1" value="${proj.years}" aria-label="Aantal jaren"></div>
+          <div class="field"><label for="pj-monthly">Inleg per maand</label>
+            <div class="money"><input class="input num" id="pj-monthly" inputmode="decimal"></div><div class="hint" id="pj-monthly-hint"></div></div>
+          <div class="field"><label for="pj-extra">Extra eenmalige inleg</label>
+            <div class="money"><input class="input num" id="pj-extra" inputmode="decimal" placeholder="0"></div><div class="hint">Wat als we nu iets extra’s inleggen?</div></div>
+        </div>
+        <div class="proj-scen">
+          <span class="lbl">Rendement per jaar</span>
+          ${SCEN.map((s) => `<label class="scen-input"><span class="dot" style="background:${s.c}"></span>${s.name}<input class="input num" data-scen="${s.key}" inputmode="decimal" aria-label="Rendement ${s.name.toLowerCase()} per jaar"><span>%</span></label>`).join('')}
+          <span class="hint" id="pj-ref"></span>
+        </div>
+        <div class="proj-toggles">
+          <label class="pj-check"><input type="checkbox" id="pj-pending"> Geplande eenmalige overboekingen meenemen</label>
+          <label class="pj-check"><input type="checkbox" id="pj-real"> In euro’s van nu, met inflatie van <input class="input num tiny" id="pj-infl" inputmode="decimal" value="${String(proj.infl).replace('.', ',')}" aria-label="Inflatie per jaar">%</label>
+        </div>
+        <div id="pj-callout"></div>
+        <div class="chart-wrap" id="pj-chart"></div>
+        <div class="legend proj-legend" id="pj-legend"></div>
+        <div id="pj-table"></div>
+        <div class="hint" style="margin-top:10px">Gerekend met een vast rendement per jaar, maandelijks bijgeschreven (rente op rente), vanaf de huidige stand. Echte rendementen schommelen van jaar tot jaar; dit is een rekenvoorbeeld, geen advies.</div>`;
+      $('#pj-years').addEventListener('input', (ev) => { proj.years = +ev.target.value; $('#pj-years-v').textContent = proj.years; drawProjection(); });
+      $('#pj-monthly').addEventListener('input', (ev) => { proj.monthly = ev.target.value.trim() === '' ? null : parseAmount(ev.target.value); drawProjection(); });
+      $('#pj-extra').addEventListener('input', (ev) => { proj.extra = parseAmount(ev.target.value); drawProjection(); });
+      $('#pj-pending').addEventListener('change', (ev) => { proj.pending = ev.target.checked; drawProjection(); });
+      $('#pj-real').addEventListener('change', (ev) => { proj.real = ev.target.checked; drawProjection(); });
+      $('#pj-infl').addEventListener('input', (ev) => { const n = parsePct(ev.target.value); if (n != null && n >= 0 && n <= 20) { proj.infl = n; drawProjection(); } });
+      for (const el of $$('[data-scen]', host)) {
+        el.addEventListener('input', drawProjection);
+        el.addEventListener('change', () => {
+          const sc = readScen();
+          const old = scenarios();
+          if (SCEN.every((s) => sc[s.key] === old[s.key])) return;
+          dispatch('config', { settings: { scenarios: { low: sc.low, mid: sc.mid, high: sc.high } } });
+          toast('Rendementen opgeslagen (voor jullie allebei)');
+        });
+      }
+      host.addEventListener('click', (ev) => {
+        if (!ev.target.closest('#pj-reset')) return;
+        proj.monthly = null;
+        $('#pj-monthly').value = '';
+        drawProjection();
+      });
+    }
+    const sc = scenarios();
+    for (const el of $$('[data-scen]', host)) if (document.activeElement !== el) el.value = String(sc[el.dataset.scen]).replace('.', ',');
+    drawProjection();
+  }
+
+  function drawProjection() {
+    const host = $('#pj-chart');
+    if (!host) return;
+    const inv = investAcc();
+    const std = r2(recurringPerMonth(inv.id));
+    const monthly = proj.monthly ?? std;
+    const mIn = $('#pj-monthly');
+    if (proj.monthly == null && document.activeElement !== mIn) mIn.value = String(std).replace('.', ',');
+    const changed = Math.abs(monthly - std) >= 0.01;
+    $('#pj-monthly-hint').innerHTML = changed
+      ? `Standaard is ${eur(std)} p/m · <button type="button" class="linkbtn" id="pj-reset">terug naar standaard</button>`
+      : std > 0 ? 'De vaste inleg uit de terugkerende planning.' : 'Nog geen vaste inleg ingepland; vul hier een bedrag in.';
+    const cy = today().getFullYear();
+    const ref = [cy - 1, cy].map((y) => ({ y, r: yearReturn(y) })).filter((x) => x.r);
+    $('#pj-ref').innerHTML = ref.length ? `Ter vergelijking: ${ref.map((x) => `${x.y}${x.y === cy && x.r.source === 'calc' ? ' tot nu' : ''} ${fmtPct(x.r.pct)}`).join(' · ')}` : '';
+
+    const sc = readScen();
+    const infl = proj.real ? proj.infl : 0;
+    const start = r2(Math.max(0, inv.balance + (proj.extra || 0) + (proj.pending ? pendingFor(inv.id) : 0)));
+    const N = proj.years * 12;
+    const lines = SCEN.map((s) => ({ ...s, rate: sc[s.key], v: projSeries(start, monthly, sc[s.key], N, infl) }));
+    const base = { key: 'base', name: 'Alleen inleg (0%)', c: 'var(--text-muted)', dash: '5 4', v: projSeries(start, monthly, 0, N, infl) };
+    const cmp = changed ? { key: 'cmp', name: `Middel bij ${eur(std)} p/m`, c: 'var(--series-1)', dash: '2 4', v: projSeries(start, std, sc.mid, N, infl) } : null;
+    const all = [base, ...(cmp ? [cmp] : []), ...lines];
+    const target = hasTarget(inv) ? inv.target : null;
+    const targetNow = target;
+
+    // ---- grafiek ----
+    const W = Math.max(300, host.clientWidth || 600);
+    const H = 280;
+    const m = { l: 48, r: W < 480 ? 96 : 150, t: 14, b: 28 };
+    const maxV = Math.max(...all.map((l) => l.v[N]), ...all.map((l) => l.v[0]), targetNow || 0, 1);
+    const ystep = niceStep(maxV / 4);
+    const yMax = Math.ceil((maxV * 1.02) / ystep) * ystep;
+    const X = (k) => m.l + (k / N) * (W - m.l - m.r);
+    const Y = (v) => H - m.b - (v / yMax) * (H - m.t - m.b);
+    const yTicks = [];
+    for (let v = 0; v <= yMax + 0.1; v += ystep) yTicks.push(v);
+    const ty = proj.years <= 5 ? 1 : proj.years <= 12 ? 2 : 5;
+    const xTicks = [];
+    for (let y = 0; y <= proj.years; y += ty) xTicks.push(y);
+    const path = (v) => v.map((val, k) => `${k ? 'L' : 'M'}${X(k).toFixed(1)},${Y(val).toFixed(1)}`).join('');
+    const yr0 = today().getFullYear();
+    // eindlabels: niet over elkaar
+    const labels = [...lines, base, ...(cmp ? [cmp] : [])].map((l) => ({ l, y: Y(l.v[N]) })).sort((a, b) => a.y - b.y);
+    for (let i = 1; i < labels.length; i++) if (labels[i].y - labels[i - 1].y < 15) labels[i].y = labels[i - 1].y + 15;
+    const goalHits = target ? lines.map((l) => ({ l, k: l.v.findIndex((v) => v >= target) })).filter((g) => g.k > 0) : [];
+    const kFmt = (v) => (v >= 1000 ? `${(v / 1000).toLocaleString('nl-NL')}k` : v);
+    host.innerHTML = `
+      <svg viewBox="0 0 ${W} ${H}" style="height:${H}px" role="img" aria-label="Projectie van de beleggingsrekening over ${proj.years} jaar bij laag, middel en hoog rendement">
+        <g class="grid">${yTicks.map((v) => `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}"/>`).join('')}</g>
+        <g class="axis">
+          ${yTicks.map((v) => `<text x="${m.l - 8}" y="${Y(v) + 4}" text-anchor="end">${kFmt(v)}</text>`).join('')}
+          ${xTicks.map((y) => `<text x="${X(y * 12)}" y="${H - 8}" text-anchor="${y === 0 ? 'start' : 'middle'}">${y === 0 ? 'nu' : yr0 + y}</text>`).join('')}
+        </g>
+        ${target ? `<g class="goal"><line x1="${m.l}" x2="${W - m.r}" y1="${Y(target)}" y2="${Y(target)}"/><text x="${W - m.r - 4}" y="${Y(target) + 14}" text-anchor="end">Doel ${eur(target)}</text></g>` : ''}
+        ${[base, ...(cmp ? [cmp] : [])].map((l) => `<path class="series" d="${path(l.v)}" stroke="${l.c}" stroke-dasharray="${l.dash}"/>`).join('')}
+        ${lines.map((l) => `<path class="series" d="${path(l.v)}" stroke="${l.c}"/>`).join('')}
+        ${goalHits.map((g) => `<circle cx="${X(g.k)}" cy="${Y(g.l.v[g.k])}" r="5" fill="${g.l.c}" stroke="var(--surface-1)" stroke-width="2"/>`).join('')}
+        ${labels.map(({ l, y }) => `<text class="endlabel" x="${W - m.r + 8}" y="${y + 4}">${esc(l.key === 'base' ? '0%' : l.key === 'cmp' ? `Bij ${eur(std)}` : l.name)} <tspan font-weight="400" fill="var(--text-secondary)">${W < 480 ? kFmt(Math.round(l.v[N] / 100) * 100) : eur(Math.round(l.v[N]))}</tspan></text>`).join('')}
+        <line class="crosshair" id="pj-xh" y1="${m.t}" y2="${H - m.b}" style="display:none"/>
+        <rect x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${H - m.t - m.b}" fill="transparent" id="pj-hit"/>
+      </svg>
+      <div class="tooltip" id="pj-tip"></div>`;
+    const svg = $('svg', host), tip = $('#pj-tip'), xh = $('#pj-xh');
+    hoverable($('#pj-hit'), (ev) => {
+      const r = svg.getBoundingClientRect();
+      const mx = ((ev.clientX - r.left) / r.width) * W;
+      const k = clamp(Math.round(((mx - m.l) / (W - m.l - m.r)) * N), 0, N);
+      xh.setAttribute('x1', X(k)); xh.setAttribute('x2', X(k)); xh.style.display = '';
+      tip.innerHTML = `<div class="t">${k === 0 ? 'Nu' : fmtMonth(monthFromNow(k))}</div>${[...lines].reverse().map((l) => `<div class="r"><span><span class="dot" style="background:${l.c}"></span>${l.name} (${fmtPct(l.rate, 1)})</span><b class="num">${eur(Math.round(l.v[k]))}</b></div>`).join('')}${cmp ? `<div class="r"><span>${esc(cmp.name)}</span><b class="num">${eur(Math.round(cmp.v[k]))}</b></div>` : ''}<div class="r"><span>Alleen inleg</span><b class="num">${eur(Math.round(base.v[k]))}</b></div>`;
+      const px = (X(k) / W) * r.width;
+      tip.style.left = `${px > r.width / 2 ? px - 232 : px + 12}px`;
+      tip.style.top = '10px';
+      tip.classList.add('show');
+    }, () => { tip.classList.remove('show'); xh.style.display = 'none'; });
+
+    $('#pj-legend').innerHTML = [...lines.map((l) => `<div class="li"><span class="dot" style="background:${l.c}"></span><span>${l.name} · ${fmtPct(l.rate, 1)} per jaar</span></div>`),
+      `<div class="li"><span class="dash" style="border-color:var(--text-muted)"></span><span>Alleen inleg, 0% rendement</span></div>`,
+      cmp ? `<div class="li"><span class="dash dotted" style="border-color:var(--series-1)"></span><span>Middel bij de huidige inleg (${eur(std)} p/m)</span></div>` : '',
+      target ? `<div class="li"><span class="dot ring"></span><span>Doel ${eur(target)} bereikt</span></div>` : ''].join('');
+
+    // ---- tabel ----
+    const goalWhen = (rate, mon) => {
+      if (!target) return '—';
+      const k = projSeries(start, mon, rate, 600, infl).findIndex((v) => v >= target);
+      return k === 0 ? 'Al bereikt' : k < 0 ? 'Niet binnen 50 jaar' : fmtMonth(monthFromNow(k));
+    };
+    $('#pj-callout').innerHTML = changed
+      ? `<div class="callout">Met <b>${eur(monthly)}</b> in plaats van ${eur(std)} per maand heb je na ${proj.years} jaar bij middel rendement <b class="num">${eur(Math.abs(Math.round(lines[1].v[N] - cmp.v[N])))}</b> ${lines[1].v[N] >= cmp.v[N] ? 'meer' : 'minder'}${target ? `. Doel bereikt: <b>${goalWhen(sc.mid, monthly)}</b> in plaats van ${goalWhen(sc.mid, std)}` : ''}.</div>`
+      : '';
+    $('#pj-table').innerHTML = `
+      <table class="proj-table">
+        <thead><tr><th>Scenario</th><th class="r">Over ${proj.years} jaar<div class="hint">${fmtMonth(monthFromNow(N))}${proj.real ? ', in euro’s van nu' : ''}</div></th><th class="r hide-sm">Waarvan inleg</th><th class="r">Waarvan rendement</th><th class="r">Doel ${target ? eur(target) : ''} bereikt</th></tr></thead>
+        <tbody>${[...lines].reverse().map((l) => `<tr>
+          <td><span class="dot" style="background:${l.c}"></span>${l.name} <span class="hint">${fmtPct(l.rate, 1)}</span></td>
+          <td class="r num"><b>${eur(Math.round(l.v[N]))}</b></td>
+          <td class="r num hide-sm">${eur(Math.round(base.v[N]))}</td>
+          <td class="r num">${signed(Math.round(l.v[N] - base.v[N]))}</td>
+          <td class="r">${goalWhen(l.rate, monthly)}</td></tr>`).join('')}</tbody>
+      </table>
+      <div class="hint" style="margin-top:6px">Start: ${eur(start)} nu${proj.extra ? ` (incl. ${eur(proj.extra)} extra)` : ''}${proj.pending && pendingFor(inv.id) ? ` (incl. ${eur(pendingFor(inv.id))} gepland)` : ''} + ${eur(monthly)} per maand.</div>`;
+  }
+
+  /* ---------- verloop totaal gespaard & belegd ---------- */
+  let trendRange = 'all';
+  const RANGES = [['1m', '1 mnd', 1], ['3m', '3 mnd', 3], ['1y', '1 jaar', 12], ['all', 'Alles', 0]];
+  /** Stand per dag (eind van elke dag met een boeking), teruggerekend uit het logboek */
   function trendPoints() {
-    const isInv = (id) => acc(id)?.kind === 'invest';
+    const kindOf = (id) => acc(id)?.kind;
     const t = totals();
-    let inv = t.inv, sav = r2(t.pots + t.sav + t.un);
+    const cur = { inv: t.inv, pots: t.pots, free: r2(t.sav + t.un) };
     const live = state.log.filter((e) => !e.undone);
     const days = [...new Set(live.map((e) => e.date).filter(Boolean))].sort().reverse();
     const todayIso = iso(today());
     const pts = [];
-    if (!days.length || days[0] < todayIso) pts.push({ d: todayIso, inv, sav });
+    if (!days.length || days[0] < todayIso) pts.push({ d: todayIso, ...cur, mkt: 0 });
     for (const d of days) {
-      pts.push({ d, inv, sav });
+      const p = { d, ...cur, mkt: 0 };
       for (const e of live.filter((x) => x.date === d)) {
-        for (const [id, v] of Object.entries(e.deltas || {})) { if (isInv(id)) inv = r2(inv - v); else sav = r2(sav - v); }
-        sav = r2(sav - (e.unalloc || 0));
+        for (const [id, v] of Object.entries(e.deltas || {})) {
+          const k = kindOf(id) === 'invest' ? 'inv' : kindOf(id) === 'pot' ? 'pots' : 'free';
+          cur[k] = r2(cur[k] - v);
+          if (isMarket(e)) p.mkt = r2(p.mkt + v);
+        }
+        cur.free = r2(cur.free - (e.unalloc || 0));
       }
+      pts.push(p);
     }
-    return pts.reverse();
+    return pts.reverse().map((p) => ({ ...p, tot: r2(p.inv + p.pots + p.free) }));
   }
 
-  /* ---------- grafiek: verloop ---------- */
   function renderTrend() {
     const host = $('#trend');
-    const data = trendPoints();
+    if (!host) return;
+    $('#trend-range').innerHTML = RANGES.map(([k, l]) => `<button class="chip" data-action="trend-range" data-v="${k}" aria-pressed="${k === trendRange}">${l}</button>`).join('');
+    const all = trendPoints();
+    let data = all;
+    const rg = RANGES.find((r) => r[0] === trendRange);
+    if (rg && rg[2]) {
+      const c = new Date(today()); c.setMonth(c.getMonth() - rg[2]);
+      const ci = iso(c);
+      const before = all.filter((p) => p.d < ci).pop();
+      data = all.filter((p) => p.d >= ci);
+      if (before) data.unshift({ ...before, d: ci, mkt: 0 });
+    }
     const series = [
       { key: 'inv', name: 'Beleggingsrekening', c: 'var(--series-1)' },
-      { key: 'sav', name: 'Spaarrekening + potjes', c: 'var(--series-2)' },
+      { key: 'pots', name: 'Spaarpotjes', c: 'var(--series-2)' },
+      { key: 'free', name: 'Vrij + te verdelen', c: 'var(--series-other)' },
     ];
-    if (!data.length) { host.innerHTML = '<div class="chart-empty">Nog geen gegevens.</div>'; return; }
-    const W = Math.max(320, host.clientWidth || 520);
-    const H = 240;
-    const m = { l: 44, r: W < 480 ? 118 : 150, t: 12, b: 26 };
-    const x0 = parseISO(data[0].d).getTime();
-    const x1 = Math.max(parseISO(data[data.length - 1].d).getTime(), x0 + 86400000 * 30);
-    const maxV = Math.max(...data.flatMap((d) => [d.inv, d.sav]), 1);
+    if (!data.length) { host.innerHTML = '<div class="chart-empty">Nog geen gegevens.</div>'; $('#trend-sum').innerHTML = ''; $('#trend-legend').innerHTML = ''; return; }
+    const first = data[0], last = data[data.length - 1];
+    const growth = r2(last.tot - first.tot);
+    const mkt = r2(sum(data.slice(1), (p) => p.mkt));
+    $('#trend-sum').innerHTML = `
+      <div class="trend-sum">
+        <div><div class="k">Totaal nu</div><div class="v num">${eur(last.tot)}</div></div>
+        <div><div class="k">Groei sinds ${fmtDate(first.d)}</div><div class="v num ${growth < 0 ? 'neg' : ''}">${signed(growth)}</div></div>
+        <div><div class="k">Waarvan inleg</div><div class="v num">${signed(r2(growth - mkt))}</div></div>
+        <div><div class="k">Waarvan koers</div><div class="v num ${mkt < 0 ? 'neg' : ''}">${signed(mkt)}</div></div>
+      </div>`;
+    $('#trend-legend').innerHTML = [...series.map((s) => `<div class="li"><span class="dot" style="background:${s.c}"></span><span>${s.name}</span><span class="v num">${eur(last[s.key])}</span></div>`),
+      `<div class="li"><span class="dash solid" style="border-color:var(--text-primary)"></span><span>Totaal</span><span class="v num">${eur(last.tot)}</span></div>`].join('');
+
+    const W = Math.max(300, host.clientWidth || 600);
+    const H = 260;
+    const m = { l: 46, r: W < 480 ? 70 : 110, t: 14, b: 26 };
+    const pts = data.map((d) => ({ ...d, t: parseISO(d.d).getTime() }));
+    const x0 = pts[0].t;
+    const x1 = Math.max(pts[pts.length - 1].t, x0 + 86400000 * 30);
+    const maxV = Math.max(...pts.map((p) => p.tot), 1);
     const step = niceStep(maxV / 4);
-    const yMax = Math.ceil(maxV / step) * step;
+    const yMax = Math.ceil((maxV * 1.05) / step) * step;
     const X = (t) => m.l + ((t - x0) / (x1 - x0)) * (W - m.l - m.r);
     const Y = (v) => H - m.b - (v / yMax) * (H - m.t - m.b);
-    const ticks = [];
-    for (let v = 0; v <= yMax + 0.1; v += step) ticks.push(v);
-    const pts = data.map((d) => ({ ...d, t: parseISO(d.d).getTime() }));
-    const path = (k) => pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.t).toFixed(1)},${Y(p[k]).toFixed(1)}`).join(' ');
-    const last = pts[pts.length - 1];
-    // eindlabels uit elkaar houden
-    let yInv = Y(last.inv), ySav = Y(last.sav);
-    if (Math.abs(yInv - ySav) < 16) { if (yInv < ySav) { yInv -= 8; ySav += 8; } else { yInv += 8; ySav -= 8; } }
-    const xTicks = [pts[0].t, x1];
+    const yTicks = [];
+    for (let v = 0; v <= yMax + 0.1; v += step) yTicks.push(v);
+    // stapjes: een stand blijft gelijk tot de volgende boeking
+    const verts = (f) => { const v = []; pts.forEach((p, i) => { if (i) v.push([X(p.t), Y(f(pts[i - 1]))]); v.push([X(p.t), Y(f(p))]); }); return v; };
+    const poly = (v) => v.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join('');
+    const cum = [(p) => p.inv, (p) => p.inv + p.pots, (p) => p.tot];
+    const areas = series.map((s, i) => {
+      const top = verts(cum[i]);
+      const bot = verts(i ? cum[i - 1] : () => 0).reverse();
+      return `<path class="area" d="${poly(top)}${poly(bot).replace(/^M/, 'L')}Z" fill="${s.c}"/>`;
+    }).join('');
+    const xT = [pts[0].t, pts[pts.length - 1].t];
+    if (X(xT[1]) - X(xT[0]) < 90) xT.pop();
+    const kFmt = (v) => (v >= 1000 ? `${(v / 1000).toLocaleString('nl-NL')}k` : v);
+    const lx = X(pts[pts.length - 1].t) + 8;
     host.innerHTML = `
-      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Verloop van beleggingsrekening en spaargeld">
-        <g class="grid">${ticks.map((v) => `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}"/>`).join('')}</g>
+      <svg viewBox="0 0 ${W} ${H}" style="height:${H}px" role="img" aria-label="Verloop van het totaal gespaard en belegd, opgebouwd uit beleggingsrekening, spaarpotjes en vrij geld">
+        <g class="grid">${yTicks.map((v) => `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}"/>`).join('')}</g>
         <g class="axis">
-          ${ticks.map((v) => `<text x="${m.l - 8}" y="${Y(v) + 4}" text-anchor="end">${v >= 1000 ? (v / 1000).toLocaleString('nl-NL') + 'k' : v}</text>`).join('')}
-          ${xTicks.map((t, i) => `<text x="${X(t)}" y="${H - 6}" text-anchor="${i ? 'end' : 'start'}">${fmtDate(new Date(t))}</text>`).join('')}
+          ${yTicks.map((v) => `<text x="${m.l - 8}" y="${Y(v) + 4}" text-anchor="end">${kFmt(v)}</text>`).join('')}
+          ${xT.map((t, i) => `<text x="${X(t)}" y="${H - 6}" text-anchor="${i ? 'end' : 'start'}">${fmtDate(new Date(t))}</text>`).join('')}
         </g>
-        ${series.map((s) => `<path class="series" d="${path(s.key)}" stroke="${s.c}"/>`).join('')}
-        ${series.map((s) => pts.map((p) => `<circle cx="${X(p.t)}" cy="${Y(p[s.key])}" r="4" fill="${s.c}" stroke="var(--surface-1)" stroke-width="2"/>`).join('')).join('')}
-        <text class="endlabel" x="${X(last.t) + 10}" y="${yInv + 4}">Belegging <tspan font-weight="400" fill="var(--text-secondary)">${eur(last.inv)}</tspan></text>
-        <text class="endlabel" x="${X(last.t) + 10}" y="${ySav + 4}">Spaargeld <tspan font-weight="400" fill="var(--text-secondary)">${eur(last.sav)}</tspan></text>
+        ${areas}
+        <path class="series" d="${poly(verts((p) => p.tot))}" stroke="var(--text-primary)"/>
+        <circle cx="${X(pts[pts.length - 1].t)}" cy="${Y(last.tot)}" r="4" fill="var(--text-primary)" stroke="var(--surface-1)" stroke-width="2"/>
+        <text class="endlabel" x="${lx}" y="${Y(last.tot) + 4}">Totaal</text>
+        <text class="endlabel" x="${lx}" y="${Y(last.tot) + 19}" font-weight="400" fill="var(--text-secondary)">${W < 480 ? kFmt(Math.round(last.tot / 100) * 100) : eur(last.tot)}</text>
         <line class="crosshair" id="xh" y1="${m.t}" y2="${H - m.b}" style="display:none"/>
         <rect x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${H - m.t - m.b}" fill="transparent" id="trend-hit"/>
       </svg>
-      ${pts.length < 2 ? '<div class="hint" style="margin-top:4px">Het verloop groeit mee: elke dag met een boeking wordt een punt.</div>' : ''}
+      ${all.length < 3 ? '<div class="hint" style="margin-top:4px">Het verloop groeit mee: elke dag met een boeking wordt een stap in de grafiek.</div>' : ''}
       <div class="tooltip" id="trend-tip"></div>`;
     const svg = $('svg', host), tip = $('#trend-tip'), xh = $('#xh');
     hoverable($('#trend-hit'), (ev) => {
       const r = svg.getBoundingClientRect();
       const mx = ((ev.clientX - r.left) / r.width) * W;
       let best = pts[0];
-      for (const p of pts) if (Math.abs(X(p.t) - mx) < Math.abs(X(best.t) - mx)) best = p;
+      for (const p of pts) if (X(p.t) <= mx + 0.5) best = p;
       xh.setAttribute('x1', X(best.t)); xh.setAttribute('x2', X(best.t)); xh.style.display = '';
-      tip.innerHTML = `<div class="t">${fmtDate(best.d, true)}</div>${series.map((s) => `<div class="r"><span><span class="dot" style="background:${s.c}"></span>${s.name}</span><b class="num">${eur(best[s.key])}</b></div>`).join('')}<div class="r"><span>Totaal</span><b class="num">${eur(best.inv + best.sav)}</b></div>`;
+      tip.innerHTML = `<div class="t">${fmtDate(best.d, true)}</div>${[...series].reverse().map((s) => `<div class="r"><span><span class="dot" style="background:${s.c}"></span>${s.name}</span><b class="num">${eur(best[s.key])}</b></div>`).join('')}<div class="r"><span>Totaal</span><b class="num">${eur(best.tot)}</b></div>`;
       const px = (X(best.t) / W) * r.width;
-      tip.style.left = `${clamp(px + 12, 0, r.width - 200)}px`;
+      tip.style.left = `${px > r.width / 2 ? px - 232 : px + 12}px`;
       tip.style.top = '10px';
       tip.classList.add('show');
     }, () => { tip.classList.remove('show'); xh.style.display = 'none'; });
   }
+
   function niceStep(raw) {
     const p = Math.pow(10, Math.floor(Math.log10(raw || 1)));
     const n = raw / p;
@@ -1977,6 +2328,8 @@
       render();
     },
     'open-amount': (el) => openAmount(el.dataset.id, el.dataset.tab),
+    'edit-returns': () => openReturnsForm(),
+    'trend-range': (el) => { trendRange = el.dataset.v; renderTrend(); },
     'excess': (el) => {
       const a = acc(el.dataset.id); const inv = investAcc(); const v = r2(a.balance - a.target);
       if (v <= 0) return;
@@ -2058,7 +2411,7 @@
   $$('dialog').forEach((d) => d.addEventListener('click', (ev) => { if (ev.target === d) d.close(); }));
 
   let rz;
-  window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(renderTrend, 120); });
+  window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { renderTrend(); drawProjection(); }, 120); });
 
   /* ---------- start ---------- */
   $('#file-import').addEventListener('change', importFile);
