@@ -12,6 +12,7 @@
   const CFG = window.SPAAR_CONFIG || {};
   // Test-dashboard (?test=1): zelfde app, maar los opgeslagen op dit apparaat en nooit gesynchroniseerd
   const SANDBOX = new URLSearchParams(location.search).get('test') === '1';
+  const PAGE = document.body.dataset.page || 'dashboard'; // 'projectie' = aparte pagina met de projectie
   const BASE_NS = 'spaar-dashboard:v2' + (CFG.cacheNamespace ? ':' + CFG.cacheNamespace : '');
   const TEST_NS = BASE_NS + ':test';
   const SEED_KEY = TEST_NS + ':seed';
@@ -214,6 +215,7 @@
         s.pending[i] = normalizePending({ ...it, prevAmount: p.prev == null ? null : r2(p.prev), changedBy: p.who || '', changedAt: p.date || '' });
         return s;
       }
+      case 'history': if (p.history) s.history = p.history; return s; // geschiedenis uit het bankoverzicht (vervangt een eerdere)
       case 'todo.add': if (p.item) s.todos.push(p.item); return s;
       case 'todo.set': { const t = s.todos.find((x) => x.id === p.id); if (t) t.done = !!p.done; return s; }
       case 'todo.remove': s.todos = s.todos.filter((x) => x.id !== p.id); return s;
@@ -482,8 +484,8 @@
     rebuild();
     persistLocal();
     render();
-    if ($('#dlg-distribute').open) updateDist(false);
-    if ($('#dlg-settings').open) { renderSettingsPending(); if (!$$('[data-ov-input]').some((i) => i.value)) renderOverrides(); }
+    if ($('#dlg-distribute')?.open) updateDist(false);
+    if ($('#dlg-settings')?.open) { renderSettingsPending(); if (!$$('[data-ov-input]').some((i) => i.value)) renderOverrides(); }
     const mine = String(row.created_by || '').toLowerCase() === me.email;
     const isCredit = row.type === 'booking' && row.payload?.entry?.type === 'credit';
     if (isCredit && !freshCredits.some((e) => e.id === row.id)) { freshCredits.push(row.payload.entry); renderBanner(); }
@@ -650,13 +652,12 @@
      Rendering
      ========================================================================== */
   function render() {
+    if (PAGE === 'projectie') { renderHeader(); renderProjection(); return; }
     renderHeader();
     renderBanner();
     renderInbox();
     renderStats();
     renderInvest();
-    renderReturns();
-    renderProjection();
     renderStatusLegend();
     renderPots();
     renderAlloc();
@@ -873,6 +874,7 @@
             <div class="fact"><div class="k">Nog nodig tot doel</div><div class="v num">${eur(need)}</div></div>
             <div class="fact"><div class="k">${fixed > 0 ? `Doel bereikt bij vaste inleg ${eur(fixed)} p/m` : 'Doel bereikt bij vaste inleg'}</div><div class="v">${fixed > 0 ? eta.text : '<span style="font-size:13px;font-weight:400;color:var(--text-secondary)">Plan een terugkerende overboeking</span>'}</div></div>
             <div class="fact"><div class="k">Incl. geplande overboekingen</div><div class="v">${etaF.text}</div></div>
+            ${retFact()}
           </div>
           ${a.note ? `<div class="note-line">ℹ️ ${esc(a.note)}</div>` : ''}
         </div>
@@ -888,9 +890,24 @@
             <button class="btn btn-sm" data-action="open-amount" data-id="${a.id}" data-tab="in">＋ Erbij</button>
             <button class="btn btn-sm" data-action="open-amount" data-id="${a.id}" data-tab="out">− Eraf</button>
             <button class="btn btn-sm" data-action="open-amount" data-id="${a.id}" data-tab="correct" style="grid-column:1/-1">📊 Waarde bijwerken (koers)</button>
+            <a class="btn btn-sm btn-primary" href="projectie.html${esc(location.search)}" style="grid-column:1/-1">🔮 Projectie</a>
           </div>
         </aside>
       </div>`;
+  }
+
+  /** Rendement als vak op de beleggingskaart */
+  function retFact() {
+    const tl = investTimeline();
+    const r = latestReturn(tl);
+    const all = totalReturn(tl);
+    const lastVal = tl.vals[tl.vals.length - 1];
+    if (!r) return `<div class="fact"><div class="k">Rendement</div><div class="v" style="font-size:13px;font-weight:400;color:var(--text-secondary)">Na de eerste koersupdate</div></div>`;
+    const ytd = lastVal.d < `${r.year}-12-31`;
+    const sub = all && all.from !== r.from
+      ? `sinds start: ${fmtPct(all.pct)} (${signed(all.gain)})`
+      : `${signed(r.gain)} koerswinst`;
+    return `<div class="fact"><div class="k">Rendement ${r.year}${ytd ? ` (t/m ${fmtDate(lastVal.d)})` : ''}</div><div class="v num ${r.pct < 0 ? 'neg' : ''}">${fmtPct(r.pct)}</div><div class="s">${sub}</div></div>`;
   }
 
   function renderStatusLegend() {
@@ -1019,6 +1036,7 @@
   /** Koersupdate = waardeverandering, geen inleg. Handmatig aangepaste bedragen tellen als inleg/opname. */
   const isMarket = (e) => e.type === 'correct' && !e.manual;
   const firstLogDate = () => state.log.map((e) => e.date).filter(Boolean).sort()[0] || iso(today());
+  const dayBefore = (d) => iso(new Date(parseISO(d).getTime() - 86400000));
 
   /** Stand van een rekening aan het eind van dag d, teruggerekend vanaf de huidige stand */
   function balanceAt(id, d) {
@@ -1026,106 +1044,150 @@
     return r2((a?.balance || 0) - sum(state.log.filter((e) => !e.undone && e.date > d), (e) => e.deltas?.[id] || 0));
   }
 
-  /** Rendement over een jaar (Modified Dietz): koerswinst gedeeld door het gemiddeld belegde vermogen.
-      Stortingen tellen naar rato van de tijd dat ze belegd waren, zodat inleg nooit als winst meetelt. */
-  function calcReturn(year) {
+  /** Tijdlijn van de beleggingsrekening: momenten waarop de waarde bekend is, en stortingen/opnames.
+      Tot en met de einddatum van de geïmporteerde geschiedenis (bankoverzicht) komt alles daaruit;
+      daarna uit het logboek, waarbij elke koersupdate een waarderingsmoment is.
+      Kosten zijn geen opname: die zitten in de waarde, zodat het rendement na kosten is. */
+  function investTimeline(hist = state.history) {
     const inv = investAcc();
-    const from = [`${year}-01-01`, firstLogDate()].sort()[1];
-    const to = [`${year}-12-31`, iso(today())].sort()[0];
-    if (from > to) return null;
-    const live = state.log.filter((e) => !e.undone && e.date >= from && e.date <= to && e.deltas?.[inv.id]);
-    if (!live.some(isMarket)) return null;
-    const v0 = balanceAt(inv.id, iso(new Date(parseISO(from).getTime() - 86400000)));
-    const v1 = balanceAt(inv.id, to);
-    const span = dayDiff(parseISO(from), parseISO(to)) + 1;
-    const flows = live.filter((e) => !isMarket(e));
-    const net = sum(flows, (e) => e.deltas[inv.id]);
-    const weighted = sum(flows, (e) => e.deltas[inv.id] * (dayDiff(parseISO(e.date), parseISO(to)) + 1) / span);
-    const gain = r2(v1 - v0 - net);
-    const base = v0 + weighted;
+    const h = hist && hist.account === inv.id ? hist : null;
+    const vals = [];
+    const flows = [];
+    let after;
+    if (h) {
+      const first = h.items.map((x) => x.date).sort()[0] || h.value.date;
+      vals.push({ d: dayBefore(first), v: 0 });
+      for (const x of h.items) if (x.kind === 'inleg' || x.kind === 'opname') flows.push({ d: x.date, a: x.kind === 'opname' ? -x.amount : x.amount });
+      vals.push({ d: h.value.date, v: h.value.amount });
+      after = h.value.date;
+    } else {
+      after = dayBefore(firstLogDate());
+      vals.push({ d: after, v: balanceAt(inv.id, after) });
+    }
+    const live = state.log.filter((e) => !e.undone && e.date > after && e.deltas?.[inv.id]).sort((a, b) => a.date.localeCompare(b.date));
+    for (const e of live) {
+      if (!isMarket(e)) { flows.push({ d: e.date, a: e.deltas[inv.id] }); continue; }
+      const v = balanceAt(inv.id, e.date);
+      const last = vals[vals.length - 1];
+      if (last.d === e.date) last.v = v; else vals.push({ d: e.date, v });
+    }
+    return { vals, flows, history: h };
+  }
+  /** Rendement tussen twee waarderingsmomenten (Modified Dietz): de winst gedeeld door het gemiddeld
+      belegde vermogen. Een storting telt mee naar de tijd dat het geld belegd was, dus inleg is nooit winst. */
+  function mdReturn(tl, p0, p1) {
+    const span = dayDiff(parseISO(p0.d), parseISO(p1.d));
+    if (span <= 0) return null;
+    const fl = tl.flows.filter((f) => f.d > p0.d && f.d <= p1.d);
+    const net = sum(fl, (f) => f.a);
+    const weighted = sum(fl, (f) => (f.a * dayDiff(parseISO(f.d), parseISO(p1.d))) / span);
+    const gain = r2(p1.v - p0.v - net);
+    const base = p0.v + weighted;
     if (!(base > 0)) return null;
-    return { pct: (gain / base) * 100, gain, from, to };
+    return { pct: (gain / base) * 100, gain, from: p0.d, to: p1.d, net: r2(net), start: p0.v, end: p1.v };
   }
-  /** Rendement van een jaar: zelf ingevuld (zoals de bank het toont) gaat voor berekend */
-  function yearReturn(year) {
-    const manual = state.settings.returns?.[year];
-    const calc = calcReturn(year);
-    if (manual != null && Number.isFinite(Number(manual))) return { pct: Number(manual), source: 'manual', calc };
-    if (calc) return { pct: calc.pct, source: 'calc', calc };
-    return null;
+  /** Rendement over een kalenderjaar, t/m de laatste waardering in dat jaar (null: nog geen waardering) */
+  function yearReturn(year, tl = investTimeline()) {
+    const v = tl.vals;
+    const p1 = [...v].reverse().find((x) => x.d <= `${year}-12-31`);
+    if (!p1 || p1.d < `${year}-01-01`) return null;
+    const p0 = [...v].reverse().find((x) => x.d < `${year}-01-01`) || v[0];
+    return p1.d > p0.d ? { year, ...mdReturn(tl, p0, p1) } : null;
   }
-  function returnYears() {
-    const ys = new Set(Object.keys(state.settings.returns || {}).map(Number));
-    for (let y = Number(firstLogDate().slice(0, 4)); y <= today().getFullYear(); y++) ys.add(y);
-    return [...ys].sort((a, b) => b - a);
+  /** Rendement sinds de start van de rekening (of van het logboek), t/m de laatste waardering */
+  function totalReturn(tl = investTimeline()) {
+    const v = tl.vals;
+    return v.length > 1 ? mdReturn(tl, v[0], v[v.length - 1]) : null;
   }
-  const latestReturn = () => returnYears().map((y) => ({ y, r: yearReturn(y) })).find((x) => x.r) || null;
-
-  function renderReturns() {
-    const host = $('#returns');
-    if (!host) return;
-    const inv = investAcc();
-    const cur = today().getFullYear();
-    const main = latestReturn();
-    const lastMarket = state.log.find((e) => !e.undone && isMarket(e) && e.deltas?.[inv.id]);
-    const srcText = (y, r) => (r.source === 'manual' ? 'zelf ingevuld, na kosten (volgens de bank)' : `berekend uit de koersupdates${y === cur ? ', tot nu' : ''}`);
-    host.innerHTML = `
-      <div class="card-title"><h2>Rendement</h2><button class="btn btn-sm" data-action="edit-returns">Aanpassen</button></div>
-      ${main ? `
-        <div class="ret-main">
-          <span class="ret-big num ${main.r.pct < 0 ? 'neg' : ''}">${fmtPct(main.r.pct)}</span>
-          <span class="ret-sub">over ${main.y}<br>${srcText(main.y, main.r)}</span>
-        </div>` : '<div class="hint" style="margin-bottom:10px">Nog geen rendement bekend. Vul het in via <b>Aanpassen</b>, of werk de waarde bij.</div>'}
-      <table class="ret-table">
-        <thead><tr><th>Jaar</th><th class="r">Rendement</th><th>Bron</th><th class="r">Koerswinst</th></tr></thead>
-        <tbody>${returnYears().map((y) => {
-          const r = yearReturn(y);
-          const src = !r ? '<span class="hint">Nog niet bekend</span>'
-            : r.source === 'manual' ? `Zelf ingevuld${r.calc ? `<div class="hint">berekend: ${fmtPct(r.calc.pct)}</div>` : ''}` : `Berekend${y === cur ? ' (tot nu)' : ''}`;
-          return `<tr><td>${y}</td><td class="r num"><b>${r ? fmtPct(r.pct) : '—'}</b></td><td>${src}</td><td class="r num">${r?.calc ? signed(r.calc.gain) : '—'}</td></tr>`;
-        }).join('')}</tbody>
-      </table>
-      <div class="hint" style="margin-top:12px">Laatste koersupdate: <b>${lastMarket ? fmtDate(lastMarket.date, true) : 'nog geen'}</b>. Werk de waarde elke maand bij, dan rekent het dashboard het rendement zelf uit.</div>
-      <button class="btn btn-sm" data-action="open-amount" data-id="${inv.id}" data-tab="correct" style="margin-top:10px">📊 Waarde bijwerken (koers)</button>`;
+  /** Meest recente jaar met een berekend rendement */
+  function latestReturn(tl = investTimeline()) {
+    const last = tl.vals[tl.vals.length - 1];
+    if (tl.vals.length < 2) return null;
+    const r = yearReturn(Number(last.d.slice(0, 4)), tl);
+    return r && Number.isFinite(r.pct) ? r : null;
   }
 
-  function openReturnsForm() {
-    const cur = today().getFullYear();
-    const R = state.settings.returns || {};
-    const ys = [...new Set([...returnYears(), cur])].sort((a, b) => b - a);
-    openSimple(`
-      <div class="modal-head"><h2>Rendement per jaar</h2><button class="btn btn-ghost btn-icon" data-action="close" aria-label="Sluiten">✕</button></div>
-      <div class="modal-body">
-        <p class="hint" style="margin-top:0">Vul het rendement in zoals de bank het toont (na kosten). Laat een jaar leeg om het dashboard het zelf te laten berekenen uit de koersupdates.</p>
-        ${ys.map((y) => {
-          const c = calcReturn(y);
-          return `<div class="field"><label for="r-${y}">${y}${y === cur ? ' (dit jaar)' : ''}</label>
-            <div class="pct-input"><input class="input num" id="r-${y}" data-year="${y}" inputmode="decimal" value="${R[y] != null ? String(R[y]).replace('.', ',') : ''}" placeholder="${c ? fmtPct(c.pct).replace('%', '') : 'bijv. 3,89'}"><span>%</span></div>
-            ${c ? `<div class="hint">Berekend uit de koersupdates: ${fmtPct(c.pct)}</div>` : ''}</div>`;
-        }).join('')}
-        <div class="field"><label for="r-new">Ander jaar toevoegen</label><input class="input num" id="r-new" type="number" min="2000" max="${cur}" placeholder="bijv. ${cur - 1}"></div>
-      </div>
-      <div class="modal-foot"><span></span><div style="display:flex;gap:8px"><button class="btn" data-action="close">Annuleren</button><button class="btn btn-primary" data-action="submit">Opslaan</button></div></div>`,
-    () => {
-      const returns = {};
-      for (const el of $$('#dlg-simple [data-year]')) {
-        if (el.value.trim() === '') continue;
-        const n = parsePct(el.value);
-        if (n == null || Math.abs(n) > 100) { toast(`Ongeldig percentage bij ${el.dataset.year}`); el.focus(); return false; }
-        returns[el.dataset.year] = n;
-      }
-      dispatch('config', { settings: { returns } });
-      render();
-      toast('Rendement opgeslagen');
-      return true;
+  /* ---------- geschiedenis importeren (bankoverzicht) ---------- */
+  const isISO = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
+  function readHistory(json) {
+    let h;
+    try { h = JSON.parse(json); } catch { return { error: 'Dit is geen geldig bestand.' }; }
+    if (h?.type !== 'spaar-dashboard/geschiedenis-belegging' || !Array.isArray(h.items)) return { error: 'Dit is geen bestand met de geschiedenis van de beleggingsrekening.' };
+    const items = h.items.map((x) => ({ date: x.date, kind: x.kind, amount: r2(Number(x.amount)), note: String(x.note || '') }));
+    if (!items.length || items.some((x) => !isISO(x.date) || !['inleg', 'opname', 'kosten'].includes(x.kind) || !(x.amount > 0))) return { error: 'Een of meer regels in het bestand kloppen niet (datum, soort of bedrag).' };
+    if (!isISO(h.value?.date) || !(Number(h.value?.amount) > 0)) return { error: 'De huidige waarde (datum en bedrag) ontbreekt.' };
+    const plans = (Array.isArray(h.plans) ? h.plans : []).filter((p) => Number(p.amount) > 0 && isISO(p.nextDate) && REPEATS[p.repeat]);
+    items.sort((a, b) => a.date.localeCompare(b.date));
+    return { history: { account: investAcc().id, items, value: { date: h.value.date, amount: r2(Number(h.value.amount)) }, importedAt: iso(today()) }, plans };
+  }
+  function importHistoryFile(ev) {
+    const file = ev.target.files?.[0];
+    ev.target.value = '';
+    if (!file) return;
+    file.text().then((txt) => {
+      const r = readHistory(txt);
+      if (r.error) { alert(r.error); return; }
+      openHistoryPreview(r.history, r.plans);
     });
-    const ny = $('#r-new');
-    ny.addEventListener('change', () => {
-      const y = parseInt(ny.value, 10);
-      if (!y || $(`#r-${y}`)) return;
-      ny.closest('.field').insertAdjacentHTML('beforebegin', `<div class="field"><label for="r-${y}">${y}</label><div class="pct-input"><input class="input num" id="r-${y}" data-year="${y}" inputmode="decimal" placeholder="bijv. 3,89"><span>%</span></div></div>`);
-      ny.value = '';
-      $(`#r-${y}`).focus();
+  }
+  function openHistoryPreview(h, plans) {
+    const inv = investAcc();
+    const E = h.value.date;
+    const inleg = h.items.filter((x) => x.kind === 'inleg');
+    const kosten = h.items.filter((x) => x.kind === 'kosten');
+    const r = totalReturn(investTimeline(h));
+    // Wat staat er op de einddatum in het dashboard, en wat moet erbij om op de waarde van de bank te komen?
+    const cur = balanceAt(inv.id, E);
+    const diff = r2(h.value.amount - cur);
+    const since = firstLogDate();
+    const bankDeposits = sum(inleg.filter((x) => x.date >= since && x.date <= E), (x) => x.amount);
+    const booked = sum(state.log.filter((e) => !e.undone && !isMarket(e) && e.type !== 'start' && e.date >= since && e.date <= E), (e) => Math.max(0, e.deltas?.[inv.id] || 0));
+    const dep = r2(Math.max(0, bankDeposits - booked));
+    const corr = r2(diff - dep);
+    const oldPlans = state.pending.filter((p) => p.repeat && p.splits.some((x) => x.to === inv.id));
+    openSimple(`
+      <div class="modal-head"><h2>Geschiedenis beleggingsrekening</h2><button class="btn btn-ghost btn-icon" data-action="close" aria-label="Sluiten">✕</button></div>
+      <div class="modal-body">
+        <p class="hint" style="margin-top:0">Uit het bankoverzicht. Hiermee rekent het dashboard het rendement vanaf de start uit. Daarna rekent het zelf verder bij elke koersupdate.</p>
+        <table class="ret-table">
+          <tbody>
+            <tr><td>Start</td><td class="r">${fmtDate(h.items[0].date, true)}</td></tr>
+            <tr><td>Stortingen</td><td class="r num">${inleg.length}× · ${eur(sum(inleg, (x) => x.amount))}</td></tr>
+            ${kosten.length ? `<tr><td>Servicekosten</td><td class="r num">${kosten.length}× · ${eur(sum(kosten, (x) => x.amount))}</td></tr>` : ''}
+            <tr><td>Waarde op ${fmtDate(E, true)}</td><td class="r num"><b>${eur(h.value.amount)}</b></td></tr>
+            <tr><td>Berekend rendement (na kosten)</td><td class="r num"><b>${r ? fmtPct(r.pct) : '—'}</b>${r ? ` <span class="hint">(${signed(r.gain)})</span>` : ''}</td></tr>
+          </tbody>
+        </table>
+        <h3 style="font-size:14px;margin:16px 0 6px">Saldo in het dashboard bijwerken</h3>
+        ${Math.abs(diff) < 0.005 ? '<p class="hint">Het saldo klopt al met de waarde van de bank.</p>' : `
+          <p class="hint" style="margin:0 0 6px">Nu ${eur(cur)} → wordt <b>${eur(h.value.amount)}</b>, geboekt op ${fmtDate(E)}:</p>
+          <ul class="hist-list">
+            ${dep ? `<li>${signed(dep)} inleg <span class="hint">(storting${dep === bankDeposits ? '' : 'en'} sinds ${fmtDate(since)} die nog niet in het dashboard stond${dep === bankDeposits ? '' : 'en'})</span></li>` : ''}
+            ${corr ? `<li>${signed(corr)} koersverschil <span class="hint">(waardeverandering)</span></li>` : ''}
+          </ul>`}
+        ${plans.length ? `
+          <h3 style="font-size:14px;margin:16px 0 6px">Vaste inleg</h3>
+          <label class="pj-check" style="align-items:flex-start"><input type="checkbox" id="h-plans" checked style="margin-top:2px">
+            <span>Terugkerende planningen naar de beleggingsrekening instellen op:
+              ${plans.map((p) => `<br><b>${eur(p.amount)}</b> ${esc(REPEATS[p.repeat].label.toLowerCase())}, eerstvolgende ${fmtDate(p.nextDate, true)} <span class="hint">(${esc(p.label)})</span>`).join('')}
+              <br><span class="hint">Samen ${eur(sum(plans, (p) => p.amount / REPEATS[p.repeat].m))} per maand.${oldPlans.length ? ` Vervangt: ${oldPlans.map((p) => `${esc(p.label)} (${eur(p.amount)})`).join(', ')}.` : ''}</span></span></label>` : ''}
+      </div>
+      <div class="modal-foot"><span></span><div style="display:flex;gap:8px"><button class="btn" data-action="close">Annuleren</button><button class="btn btn-primary" data-action="submit">Importeren</button></div></div>`,
+    () => {
+      const withPlans = plans.length && $('#h-plans')?.checked;
+      dispatch('history', { history: h });
+      if (dep) record({ type: 'deposit', date: E, title: 'Inleg belegging', note: 'Bijgewerkt uit het bankoverzicht', deltas: { [inv.id]: dep } });
+      if (corr) record({ type: 'correct', date: E, title: 'Waardeverandering belegging', note: 'Bijgewerkt uit het bankoverzicht', deltas: { [inv.id]: corr } });
+      if (withPlans) {
+        for (const p of oldPlans) dispatch('pending.remove', { id: p.id });
+        for (const p of plans) {
+          dispatch('pending.add', { item: { id: uid(), label: p.label, date: p.nextDate, source: { type: 'extern', kind: SOURCE_KINDS.includes(p.kind) ? p.kind : 'Overig' }, splits: [{ to: inv.id, amount: r2(Number(p.amount)) }], repeat: p.repeat, note: '' } });
+        }
+      }
+      render();
+      if ($('#dlg-settings')?.open) { renderSettingsPending(); renderOverrides(); }
+      toast('Geschiedenis van de beleggingsrekening geïmporteerd');
+      return true;
     });
   }
 
@@ -1154,7 +1216,8 @@
     if (!host.dataset.built) {
       host.dataset.built = '1';
       host.innerHTML = `
-        <div class="card-title"><h2>Wat als? Projectie</h2><span class="sub">rekenvoorbeeld, geen voorspelling</span></div>
+        <div class="card-title"><h2>Uitgangspunten</h2><span class="sub">rekenvoorbeeld, geen voorspelling</span></div>
+        <div class="proj-now" id="pj-now"></div>
         <div class="proj-controls">
           <div class="field"><label for="pj-years">Over <b id="pj-years-v" class="num">${proj.years}</b> jaar</label>
             <input type="range" id="pj-years" min="1" max="30" step="1" value="${proj.years}" aria-label="Aantal jaren"></div>
@@ -1217,9 +1280,15 @@
     $('#pj-monthly-hint').innerHTML = changed
       ? `Standaard is ${eur(std)} p/m · <button type="button" class="linkbtn" id="pj-reset">terug naar standaard</button>`
       : std > 0 ? 'De vaste inleg uit de terugkerende planning.' : 'Nog geen vaste inleg ingepland; vul hier een bedrag in.';
-    const cy = today().getFullYear();
-    const ref = [cy - 1, cy].map((y) => ({ y, r: yearReturn(y) })).filter((x) => x.r);
-    $('#pj-ref').innerHTML = ref.length ? `Ter vergelijking: ${ref.map((x) => `${x.y}${x.y === cy && x.r.source === 'calc' ? ' tot nu' : ''} ${fmtPct(x.r.pct)}`).join(' · ')}` : '';
+    const tl = investTimeline();
+    const lr = latestReturn(tl);
+    const tot = totalReturn(tl);
+    $('#pj-ref').innerHTML = lr ? `Ter vergelijking, berekend: ${lr.year} ${fmtPct(lr.pct)}${tot && tot.from !== lr.from ? ` · sinds start ${fmtPct(tot.pct)}` : ''}` : '';
+    $('#pj-now').innerHTML = `
+      <div><div class="k">Stand nu</div><div class="v num">${eur(inv.balance)}</div></div>
+      <div><div class="k">Doel</div><div class="v num">${hasTarget(inv) ? eur(inv.target) : '—'}</div></div>
+      <div><div class="k">Vaste inleg</div><div class="v num">${std > 0 ? `${eur(std)} p/m` : '—'}</div></div>
+      <div><div class="k">Rendement ${lr ? lr.year : ''}</div><div class="v num">${lr ? fmtPct(lr.pct) : '—'}</div></div>`;
 
     const sc = readScen();
     const infl = proj.real ? proj.infl : 0;
@@ -2078,6 +2147,7 @@
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn btn-sm" data-action="s-export">⬇ Exporteren (JSON)</button>
           <label class="btn btn-sm" for="file-import" style="cursor:pointer">⬆ Importeren</label>
+          <button class="btn btn-sm" data-action="s-import-history">📥 Geschiedenis beleggingsrekening</button>
           <button class="btn btn-sm" data-action="s-reset" style="color:var(--critical-ink)">${SYNC ? 'Leegmaken' : 'Terug naar beginstand'}</button>
         </div>
       </div>
@@ -2328,7 +2398,7 @@
       render();
     },
     'open-amount': (el) => openAmount(el.dataset.id, el.dataset.tab),
-    'edit-returns': () => openReturnsForm(),
+    's-import-history': () => $('#file-history')?.click(),
     'trend-range': (el) => { trendRange = el.dataset.v; renderTrend(); },
     'excess': (el) => {
       const a = acc(el.dataset.id); const inv = investAcc(); const v = r2(a.balance - a.target);
@@ -2414,7 +2484,8 @@
   window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { renderTrend(); drawProjection(); }, 120); });
 
   /* ---------- start ---------- */
-  $('#file-import').addEventListener('change', importFile);
+  $('#file-import')?.addEventListener('change', importFile);
+  $('#file-history')?.addEventListener('change', importHistoryFile);
   window.addEventListener('online', () => { if (SYNC) catchUp(); });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
@@ -2426,7 +2497,7 @@
     if (SANDBOX) {
       document.body.classList.add('sandbox');
       document.title = '🧪 Test · Spaar-dashboard';
-      $('.brand h1').textContent = 'Test-dashboard';
+      $('.brand h1').textContent = PAGE === 'projectie' ? 'Projectie (test)' : 'Test-dashboard';
       // Kopie van echte gegevens alleen tonen als er op dit apparaat iemand is ingelogd
       const hasSession = Object.keys(localStorage).some((k) => /^sb-.*-auth-token$/.test(k));
       if (CFG.supabaseUrl && CFG.supabaseKey && !hasSession && !CFG.cacheNamespace) clearSandbox();

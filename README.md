@@ -15,7 +15,7 @@ Een uitgebreide uitleg voor gebruikers staat in de app zelf: knop **❓ Hoe werk
 | **Te verdelen** | Op een vaste dag (standaard de 25e) komt het maandbedrag automatisch klaar te staan om te verdelen. |
 | **Verdelen** | Per rekening een bedrag kiezen met ± knoppen en snelknoppen. **✨ Voorstel volgens afspraken**: de potjes op prioriteit, en de rest naar de belegging. |
 | **Beleggingsrekening** | Stand ten opzichte van het doel, de fictieve stand na geplande overboekingen, een prognose op basis van de vaste inleg (terugkerende overboeking, los van het maandbedrag) en de inleg deze periode. |
-| **Rendement & projectie** | Rendement per jaar (zelf ingevuld zoals de bank het toont, of berekend uit de koersupdates) en een “wat als?”-projectie: aantal jaren, inleg per maand, extra inleg, laag/middel/hoog rendement en optioneel inflatie. |
+| **Rendement & projectie** | Berekend rendement (na kosten) op de beleggingskaart, vanaf de start van de rekening via een eenmalige import van het bankoverzicht en daarna bij elke koersupdate. Knop **🔮 Projectie** opent een aparte pagina (`projectie.html`) met een rekenvoorbeeld: aantal jaren, inleg per maand, extra inleg, laag/middel/hoog rendement en optioneel inflatie. |
 | **Spaarpotjes** | Kleurmarkering ten opzichte van het doel (groen, oranje, rood; instelbaar). Per potje: erbij, eraf, overboeken of de stand corrigeren. |
 | **Plannen, actiepunten, afspraken** | Geplande overboekingen, eenmalig of terugkerend (uitvoeren met één klik), to-do's en gemaakte afspraken. |
 | **Inzicht** | Verloop van het totaal gespaard & belegd (belegging, potjes, vrij geld) per periode, met de groei gesplitst in inleg en koers, plus de verdeling over alle rekeningen. |

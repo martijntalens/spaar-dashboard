@@ -156,8 +156,9 @@
             <dt>Nog nodig tot doel</dt><dd>Het verschil tussen de stand en het doel.</dd>
             <dt>Doel bereikt bij vaste inleg … p/m</dt><dd>Wanneer jullie het doel halen met alleen de vaste inleg: het bedrag per maand uit de terugkerende overboekingen naar de beleggingsrekening. Staat er nog niets ingepland, dan zie je <i>Plan een terugkerende overboeking</i>.</dd>
             <dt>Incl. geplande overboekingen</dt><dd>Dezelfde prognose, maar dan met de geplande bedragen erbij.</dd>
+            <dt>Rendement</dt><dd>Het berekende rendement over dit jaar, na kosten. Zie <a href="#rendement">Rendement &amp; projectie</a>.</dd>
             <dt>Deze periode</dt><dd>Hoeveel er sinds de laatste maandinleg is ingelegd.</dd>
-            <dt>🔁 Vaste inleg</dt><dd>De terugkerende overboekingen naar de beleggingsrekening, met het bedrag en de volgende datum. Nog niets ingepland? Tik op <span class="kbd">Vaste inleg plannen</span>: het formulier staat dan al op <i>Elke maand</i>, <i>Salaris</i> en de beleggingsrekening.</dd>
+            <dt>🔁 Vaste inleg</dt><dd>De terugkerende overboekingen naar de beleggingsrekening, met het bedrag en de volgende datum. Met <span class="kbd">🔮 Projectie</span> open je de projectiepagina. Nog niets ingepland? Tik op <span class="kbd">Vaste inleg plannen</span>: het formulier staat dan al op <i>Elke maand</i>, <i>Salaris</i> en de beleggingsrekening.</dd>
           </dl>
           <h3>Waarde bijwerken (koers)</h3>
           <p>Een belegging stijgt en daalt in waarde. Met <span class="kbd">📊 Waarde bijwerken</span> vul je de actuele waarde in volgens je bank of broker. Het verschil wordt geboekt als <i>waardeverandering</i> en telt <b>niet</b> mee als inleg.</p>
@@ -167,21 +168,30 @@
         <section class="card help-section" id="rendement" data-title="Rendement & projectie" data-icon="🔮">
           <h2><span class="i">🔮</span>Rendement &amp; projectie</h2>
           <p class="lead">Hoeveel de belegging opbrengt, en wat er over een aantal jaar zou kunnen staan bij laag, middel en hoog rendement.</p>
-          <h3>Rendement</h3>
-          <p>Het blok <b>Rendement</b> toont het rendement per jaar, in procenten en (als het berekend is) de koerswinst in euro’s.</p>
+          <h3>Rendement op de beleggingskaart</h3>
+          <p>Op de kaart van de beleggingsrekening staat het vak <b>Rendement</b>: het percentage over het lopende jaar (t/m de laatste waardering), met daaronder de koerswinst in euro’s of het rendement sinds de start.</p>
+          <ul>
+            <li>Het dashboard rekent het rendement <b>zelf uit</b>, na kosten: de waardeverandering gedeeld door het geld dat gemiddeld belegd was. Een storting telt mee naar de tijd dat het geld belegd was, dus <b>inleg telt nooit als winst</b>. Servicekosten zitten in de waarde en verlagen dus het rendement.</li>
+            <li>De geschiedenis vanaf de start van de rekening komt uit het bankoverzicht (zie hieronder). Daarna rekent het dashboard zelf verder bij elke <span class="kbd">📊 Waarde bijwerken (koers)</span>.</li>
+            <li>Het percentage kan afwijken van wat de bank toont: banken rekenen vaak op een andere manier (bijvoorbeeld zonder rekening te houden met het moment van storten).</li>
+          </ul>
+          <div class="tip"><span class="ic">💡</span><div>Werk de waarde elke maand bij, bijvoorbeeld rond de 16e na de vaste inleg. Hoe vaker, hoe nauwkeuriger het rendement.</div></div>
+          <h3>Geschiedenis uit het bankoverzicht</h3>
+          <p>Via <span class="kbd">⚙️ Instellingen</span> → <b>Back-up</b> → <span class="kbd">📥 Geschiedenis beleggingsrekening</span> laad je een bestand met alle stortingen en kosten vanaf de start, plus de waarde op een datum. Je ziet eerst een overzicht:</p>
+          <ul>
+            <li>het aantal stortingen en het totaal, de servicekosten en het berekende rendement;</li>
+            <li>hoe het saldo in het dashboard wordt bijgewerkt naar de waarde van de bank (stortingen die nog niet in het dashboard stonden, en het koersverschil);</li>
+            <li>optioneel: de terugkerende planningen voor de vaste inleg (bijv. € 336 op de 16e en € 10 op de 1e, samen € 346 per maand).</li>
+          </ul>
+          <p>Pas na <span class="kbd">Importeren</span> wordt er iets opgeslagen. Opnieuw importeren vervangt de vorige geschiedenis.</p>
+          <h3>Projectie beleggingsrekening</h3>
+          <p>Tik op de beleggingskaart op <span class="kbd">🔮 Projectie</span>. Er opent een aparte pagina met een rekenvoorbeeld vanaf de huidige stand. Alles wat je daar verschuift is <b>alleen om mee te spelen</b>: er wordt niets geboekt. Met <span class="kbd">← Dashboard</span> ga je terug.</p>
           <dl class="def">
-            <dt>Zelf ingevuld</dt><dd>Tik op <span class="kbd">Aanpassen</span> en vul per jaar het rendement in zoals de bank het toont (na kosten), bijvoorbeeld <i>3,89</i> voor 2026. Een ingevuld percentage gaat altijd voor.</dd>
-            <dt>Berekend</dt><dd>Werk je de waarde regelmatig bij met <span class="kbd">📊 Waarde bijwerken (koers)</span>, dan rekent het dashboard het rendement zelf uit. Inleg telt daarbij <b>niet</b> als winst: een storting telt mee naar de tijd dat het geld belegd was. Voor het lopende jaar staat er <i>tot nu</i> bij.</dd>
-            <dt>Ander jaar</dt><dd>Via <span class="kbd">Aanpassen</span> → <i>Ander jaar toevoegen</i> vul je ook oudere jaren in. Maak een veld leeg om weer het berekende getal te gebruiken.</dd>
-          </dl>
-          <div class="tip"><span class="ic">💡</span><div>Werk de waarde elke maand bij, bijvoorbeeld rond de 25e. Hoe vaker, hoe nauwkeuriger het berekende rendement.</div></div>
-          <h3>Wat als? Projectie</h3>
-          <p>Een rekenvoorbeeld van de beleggingsrekening, vanaf de huidige stand. Alles wat je hier verschuift is <b>alleen om mee te spelen</b>: er wordt niets geboekt.</p>
-          <dl class="def">
+            <dt>Uitgangspunten</dt><dd>Bovenaan: de stand nu, het doel, de vaste inleg per maand en het berekende rendement.</dd>
             <dt>Over … jaar</dt><dd>Schuif van 1 tot 30 jaar.</dd>
-            <dt>Inleg per maand</dt><dd>Staat standaard op de vaste inleg uit de <a href="#gepland">terugkerende overboeking</a> (bijv. € 336). Vul een ander bedrag in om te zien wat dat doet: er verschijnt dan een groen vak met het verschil, en een stippellijn met de huidige inleg ter vergelijking. Met <i>terug naar standaard</i> zet je het terug.</dd>
+            <dt>Inleg per maand</dt><dd>Staat standaard op de vaste inleg uit de <a href="#gepland">terugkerende overboekingen</a> (bijv. € 346). Vul een ander bedrag in om te zien wat dat doet: er verschijnt een groen vak met het verschil, en een stippellijn met de huidige inleg ter vergelijking. Met <i>terug naar standaard</i> zet je het terug.</dd>
             <dt>Extra eenmalige inleg</dt><dd>Wat als we nu een extra bedrag inleggen? Wordt bij de startstand opgeteld.</dd>
-            <dt>Rendement per jaar</dt><dd>De percentages voor laag, middel en hoog (standaard 2%, 5% en 8%). Pas ze gerust aan: ze worden voor jullie allebei bewaard. Daarnaast staat het rendement van vorig jaar en dit jaar ter vergelijking.</dd>
+            <dt>Rendement per jaar</dt><dd>De percentages voor laag, middel en hoog (standaard 2%, 5% en 8%). Pas ze gerust aan: ze worden voor jullie allebei bewaard. Het berekende rendement staat ernaast ter vergelijking.</dd>
             <dt>Geplande eenmalige overboekingen meenemen</dt><dd>Telt de geplande bedragen naar de beleggingsrekening op bij de startstand (de fictieve stand).</dd>
             <dt>In euro’s van nu</dt><dd>Corrigeert voor inflatie (standaard 2% per jaar), zodat je ziet wat het bedrag later waard is in de koopkracht van nu.</dd>
           </dl>

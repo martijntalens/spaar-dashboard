@@ -724,3 +724,18 @@ body.sandbox .brand-logo { background: var(--accent); }
   .ret-big { font-size: 30px; }
   .scen-input .input { width: 58px; }
 }
+
+/* Rendement op de beleggingskaart, aparte projectiepagina */
+.invest .facts { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 1100px) { .invest .facts { grid-template-columns: repeat(2, 1fr); } }
+.fact .s { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+.proj-now { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 0 0 16px; padding: 12px; background: var(--surface-2); border-radius: var(--radius-sm); }
+.proj-now .k { font-size: 12px; color: var(--text-secondary); }
+.proj-now .v { font-size: 17px; font-weight: 700; }
+.hist-list { margin: 0 0 4px; padding-left: 18px; font-size: 13px; }
+.hist-list li { margin: 2px 0; }
+body[data-page="projectie"] .wrap { max-width: 1000px; }
+@media (max-width: 700px) {
+  .proj-now { grid-template-columns: 1fr 1fr; }
+  .invest .facts .fact .s { display: none; }
+}
