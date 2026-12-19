@@ -331,10 +331,31 @@
     const d = creditDate(t.getFullYear(), t.getMonth());
     return d <= t ? d : creditDate(t.getFullYear(), t.getMonth() - 1);
   }
-  /** Inleg op een rekening sinds de laatste maandinleg (alleen stortingen, geen waardeverandering) */
-  function addedThisPeriod(id) {
+  /** Boekingen op een rekening sinds de laatste maandinleg, zonder correcties en teruggedraaide boekingen */
+  function periodMoves(id) {
     const from = iso(periodStart());
-    return sum(state.log.filter((e) => !e.undone && e.date >= from && e.type !== 'correct'), (e) => Math.max(0, e.deltas?.[id] || 0));
+    return state.log.filter((e) => !e.undone && e.date >= from && e.type !== 'correct').map((e) => e.deltas?.[id] || 0);
+  }
+  /** Inleg op een rekening sinds de laatste maandinleg (alleen stortingen, geen waardeverandering) */
+  const addedThisPeriod = (id) => sum(periodMoves(id), (d) => Math.max(0, d));
+  /** Opnames en overboekingen van een rekening sinds de laatste maandinleg (positief bedrag) */
+  const removedThisPeriod = (id) => sum(periodMoves(id), (d) => Math.max(0, -d));
+  /** Stand van een rekening vlak voor de laatste maandinleg (eind van de dag ervoor) */
+  const startOfPeriodBalance = (id) => balanceAt(id, dayBefore(iso(periodStart())));
+  /** Totaal gespaard & belegd (incl. te verdelen) vlak voor de laatste maandinleg */
+  function startOfPeriodTotal() {
+    const d = dayBefore(iso(periodStart()));
+    const un = state.unallocated - sum(state.log.filter((e) => !e.undone && e.date > d), (e) => e.unalloc || 0);
+    return r2(sum(state.accounts, (a) => balanceAt(a.id, d)) + un);
+  }
+  /** Label en uitleg bij de beginstand. Begint het logboek later dan de periode, dan is het
+      de beginstand van het logboek: de stand op de echte startdatum is dan niet bekend. */
+  function startOfPeriodInfo() {
+    const from = iso(periodStart());
+    const first = firstLogDate();
+    return first > from
+      ? { label: `Beginstand (${fmtDate(first)})`, tip: `Het logboek begint op ${fmtDate(first)}; de stand van ${fmtDate(from)} is niet bekend` }
+      : { label: 'Stand begin periode', tip: `Stand vlak voor de maandinleg van ${fmtDate(from)}` };
   }
 
   function status(a) {
@@ -808,10 +829,12 @@
     const t = totals();
     const inv = investAcc();
     const fict = r2(t.all + sum(state.pending, (p) => (p.from || p.repeat ? 0 : p.amount)));
+    const sp = startOfPeriodInfo();
     $('#stat-total').innerHTML = `
       <div class="label">Totaal gespaard &amp; belegd</div>
       <div class="big num">${eur(t.all)}</div>
-      <div class="meta" style="margin-bottom:8px">Fictief na geplande overboekingen: <b class="num">${eur(fict)}</b></div>
+      <div class="meta">Fictief na geplande overboekingen: <b class="num">${eur(fict)}</b></div>
+      <div class="meta" style="margin-bottom:8px" title="${esc(sp.tip)}">${esc(sp.label === 'Stand begin periode' ? `${sp.label} (${fmtDate(periodStart())})` : sp.label)}: <b class="num">${eur(startOfPeriodTotal())}</b></div>
       <div class="row"><span>Beleggingsrekening</span><span class="num">${eur(t.inv)}</span></div>
       <div class="row"><span>Spaarpotjes</span><span class="num">${eur(t.pots)}</span></div>
       <div class="row"><span>Spaarrekening (vrij)</span><span class="num">${eur(t.sav)}</span></div>
@@ -881,6 +904,7 @@
         <aside class="side">
           <h3>Deze periode (sinds ${fmtDate(periodStart())})</h3>
           <div style="margin-bottom:6px"><span class="num" style="font-size:22px;font-weight:700">${eur(done)}</span> <span style="font-size:13px;color:var(--text-secondary)">ingelegd</span></div>
+          <div style="margin-bottom:8px;font-size:13px;color:var(--text-secondary)" title="${esc(startOfPeriodInfo().tip)}">${esc(startOfPeriodInfo().label)}: <b class="num" style="color:var(--text-primary)">${eur(startOfPeriodBalance(a.id))}</b></div>
           <div class="fixed-inleg">
             <div class="k">🔁 Vaste inleg (los van het maandbedrag)</div>
             ${plans.length ? plans.map((p) => `<div class="v"><span class="num">${eur(sum(p.splits.filter((x) => x.to === a.id), (x) => x.amount))}</span> · ${esc(REPEATS[p.repeat].label.toLowerCase())} · volgende ${fmtDate(p.date)}</div>`).join('')
@@ -923,6 +947,9 @@
   function potCard(a, idx) {
     const st = status(a);
     const added = addedThisPeriod(a.id);
+    const removed = removedThisPeriod(a.id);
+    const begin = startOfPeriodBalance(a.id);
+    const sp = startOfPeriodInfo();
     const pend = pendingFor(a.id);
     let progress = '';
     let line = '';
@@ -953,7 +980,9 @@
         <div class="bal num">${eur(a.balance)}${pend ? ` <small>→ ${eur(a.balance + pend)} gepland</small>` : ''}</div>
         ${progress}
         ${line}
+        <div class="line" title="${esc(sp.tip)}"><span>${esc(sp.label)}</span><span class="num">${eur(begin)}</span></div>
         <div class="line"><span>Deze periode erbij</span><span class="num">${added ? signed(added) : '—'}</span></div>
+        <div class="line"><span>Deze periode eraf</span><span class="num">${removed ? signed(-removed) : '—'}</span></div>
         ${over ? `<button class="btn btn-sm" data-action="excess" data-id="${a.id}">↪ ${eur(a.balance - a.target)} overschot naar belegging</button>` : ''}
         ${a.note ? `<div class="note" data-action="toggle-note" title="Tik om alles te lezen"><span>${esc(a.note)}</span></div>` : ''}
         <div class="btns">
