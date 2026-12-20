@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1f6f5c">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Sparen">
+  <title>Hypotheek · Spaar-dashboard</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body data-page="hypotheek">
+  <div class="wrap">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">🏠</div>
+        <div>
+          <h1>Hypotheek</h1>
+          <p id="today"></p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <div class="who" role="group" aria-label="Wie gebruikt het dashboard" id="who"></div>
+        <a class="btn" id="btn-back" href="./" data-keep-query>← <span class="lbl">Dashboard</span></a>
+      </div>
+    </header>
+
+    <section class="card" id="mg-now"></section>
+    <section class="card" id="mg-chart"></section>
+    <section class="card" id="mg-years"></section>
+    <section class="card" id="mg-tool"></section>
+    <section class="card" id="mg-form"></section>
+
+    <p class="foot"><a class="back-top" href="uitleg.html#hypotheek">❓ Hoe werkt de hypotheekpagina?</a></p>
+  </div>
+
+  <dialog id="dlg-simple"></dialog>
+  <div class="login" id="login" hidden></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    // Terug naar het dashboard met dezelfde parameters (bijv. het test-dashboard)
+    document.querySelectorAll('[data-keep-query]').forEach((a) => { a.href = a.getAttribute('href') + location.search; });
+  </script>
+  <script src="js/config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
+  <script src="js/hypotheek.js" defer></script>
+  <script src="js/app.js" defer></script>
+</body>
+</html>

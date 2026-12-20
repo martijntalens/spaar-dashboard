@@ -735,6 +735,47 @@ body.sandbox .brand-logo { background: var(--accent); }
 .hist-list { margin: 0 0 4px; padding-left: 18px; font-size: 13px; }
 .hist-list li { margin: 2px 0; }
 body[data-page="projectie"] .wrap { max-width: 1000px; }
+
+/* Hypotheek (aparte pagina) */
+body[data-page="hypotheek"] .wrap { max-width: 1000px; }
+body[data-page="hypotheek"] .wrap > .card { margin-bottom: 16px; }
+.mg-now .s { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+.mg-sub { font-size: 13px; font-weight: 600; color: var(--text-secondary); margin: 14px 0 6px; }
+.mg-legend { grid-template-columns: repeat(auto-fill, minmax(120px, max-content)); margin: 0 0 6px; }
+.mg-bar.dim { opacity: .45; }
+.mg-bar.cur rect:first-child, .mg-bar.cur path { stroke: var(--text-primary); stroke-width: 1; }
+.table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.mg-table { min-width: 620px; }
+.mg-table tr.cur td { background: var(--accent-soft); font-weight: 600; }
+.mg-table tr.past td { color: var(--text-secondary); }
+.mg-table tfoot td { font-weight: 700; border-bottom: 0; }
+.mg-table td:first-child { white-space: nowrap; }
+.mg-notes p { margin: 8px 0 0; }
+.mg-notes .warn { color: var(--warning-ink); }
+.mg-tool-ctl { display: grid; grid-template-columns: 0.8fr 1.4fr 1fr 1fr; gap: 0 14px; align-items: start; }
+.mg-tool-ctl input[type=range] { width: 100%; accent-color: var(--accent); margin-top: 8px; }
+.mg-result { font-size: 14px; }
+.mg-fill td:not(:first-child) { white-space: nowrap; }
+.mg-steps { font-size: 13px; padding-left: 20px; margin: 14px 0 10px; }
+.mg-steps li { margin: 4px 0; }
+.mg-details > summary { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; cursor: pointer; list-style: none; }
+.mg-details > summary::-webkit-details-marker { display: none; }
+.mg-details > summary::before { content: "▸"; color: var(--text-secondary); transition: transform .15s; }
+.mg-details[open] > summary::before { transform: rotate(90deg); }
+.mg-details > summary h2 { font-size: 15px; margin: 0; font-weight: 600; }
+.mg-details > summary .sub { color: var(--text-secondary); font-size: 13px; }
+.mg-details[open] > summary { margin-bottom: 12px; }
+.mg-form { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 14px; }
+.mg-form .pct-input .input { max-width: none; }
+.mg-form-foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.mg-form-foot .err { color: var(--critical-ink); }
+@media (max-width: 800px) {
+  .mg-tool-ctl { grid-template-columns: 1fr 1fr; }
+  .mg-form { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 520px) {
+  .mg-tool-ctl, .mg-form { grid-template-columns: 1fr; }
+}
 @media (max-width: 700px) {
   .proj-now { grid-template-columns: 1fr 1fr; }
   .invest .facts .fact .s { display: none; }

@@ -674,6 +674,7 @@
      ========================================================================== */
   function render() {
     if (PAGE === 'projectie') { renderHeader(); renderProjection(); return; }
+    if (PAGE === 'hypotheek') { renderHeader(); renderMortgage(); return; }
     renderHeader();
     renderBanner();
     renderInbox();
@@ -1406,6 +1407,393 @@
       </table>
       <div class="hint" style="margin-top:6px">Start: ${eur(start)} nu${proj.extra ? ` (incl. ${eur(proj.extra)} extra)` : ''}${proj.pending && pendingFor(inv.id) ? ` (incl. ${eur(pendingFor(inv.id))} gepland)` : ''} + ${eur(monthly)} per maand.</div>`;
   }
+
+  /* ---------- hypotheek (aparte pagina) ----------
+     De gegevens van de lening staan in settings.mortgage (gedeeld via het logboek),
+     nooit in de code. De berekening zit in js/hypotheek.js. */
+  const H = window.Hypotheek;
+  const mgUi = { year: null, dirty: false };
+  const mgData = () => state.settings.mortgage || null;
+  const mgNames = () => { const p = people(); return [p[0] || 'Partner 1', p[1] || 'Partner 2']; };
+  const mgCalc = () => { const m = mgData(); return m && H ? H.yearly(m) : null; };
+  const eur0 = (v) => eur(Math.round(v));
+  const pctIn = (v) => (v == null || v === '' ? '' : String(v).replace('.', ','));
+  /** Betaalde termijnen: de termijn van een maand wordt aan het eind van die maand betaald */
+  function mgPaidUntilNow(y) {
+    const t = today();
+    const cut = iso(new Date(t.getFullYear(), t.getMonth(), 1, 12));
+    return y.rows.filter((r) => r.date < cut);
+  }
+
+  function renderMortgage() {
+    if (!H) return;
+    renderMortgageForm();
+    const y = mgCalc();
+    const ids = ['#mg-now', '#mg-chart', '#mg-years', '#mg-tool'];
+    if (!y) {
+      for (const id of ids) $(id).hidden = true;
+      return;
+    }
+    for (const id of ids) $(id).hidden = false;
+    renderMortgageNow(y);
+    drawMortgage();
+    renderMortgageYears(y);
+    renderMortgageTool();
+  }
+
+  function renderMortgageNow(y) {
+    const paid = mgPaidUntilNow(y);
+    const bal = paid.length ? paid[paid.length - 1].balance : y.m.amount;
+    const yr = today().getFullYear();
+    const cur = y.years.find((r) => r.year === yr) || y.years[0];
+    const fixed = parseISO(y.m.fixedUntil);
+    const yearsLeft = Math.max(0, (fixed - today()) / (365.25 * 86400000));
+    const done = r2(y.m.amount - bal);
+    $('#mg-now').innerHTML = `
+      <div class="card-title"><h2>Nu</h2><span class="sub">${y.m.type === 'lineair' ? 'lineaire' : 'annuïteiten'}hypotheek van ${eur0(y.m.amount)}, ${fmtPct(y.m.rate)} rente</span></div>
+      <div class="proj-now mg-now">
+        <div><div class="k">Restschuld nu</div><div class="v num">${eur0(bal)}</div><div class="s">${eur0(done)} afgelost (${pct((done / y.m.amount) * 100)})</div></div>
+        <div><div class="k">Maandlast bruto ${cur.year}</div><div class="v num">${eur(cur.grossMonthly)}</div><div class="s">rente + aflossing</div></div>
+        <div><div class="k">Maandlast netto ${cur.year}</div><div class="v num">${eur(cur.netMonthly)}</div><div class="s">na fiscaal voordeel</div></div>
+        <div><div class="k">Rente vast tot</div><div class="v">${fmtDate(y.m.fixedUntil, true)}</div><div class="s">nog ${yearsLeft.toLocaleString('nl-NL', { maximumFractionDigits: 1 })} jaar</div></div>
+      </div>`;
+  }
+
+  function drawMortgage() {
+    const host = $('#mg-chart');
+    const y = mgCalc();
+    if (!host || !y) return;
+    if (!host.dataset.built) {
+      host.dataset.built = '1';
+      host.innerHTML = `
+        <div class="card-title"><h2>Verloop</h2><span class="sub">van ${fmtDate(y.first, true)} tot ${fmtDate(y.m.end, true)}</span></div>
+        <h3 class="mg-sub">Restschuld</h3>
+        <div class="chart-wrap" id="mg-c1"></div>
+        <h3 class="mg-sub">Betaald per jaar</h3>
+        <div class="legend mg-legend">
+          <div class="li"><span class="dot" style="background:var(--series-1)"></span><span>Aflossing</span></div>
+          <div class="li"><span class="dot" style="background:var(--series-2)"></span><span>Rente</span></div>
+        </div>
+        <div class="chart-wrap" id="mg-c2"></div>`;
+    }
+    const kFmt = (v) => (v >= 1000 ? `${(v / 1000).toLocaleString('nl-NL')}k` : v);
+    const todayIso = iso(today());
+
+    // ---- grafiek 1: restschuld per maand ----
+    {
+      const el = $('#mg-c1');
+      const W = Math.max(300, el.clientWidth || 600);
+      const H2 = 220;
+      const m = { l: 48, r: 16, t: 14, b: 28 };
+      const pts = [{ d: y.m.start, v: y.m.amount }, ...y.rows.map((r) => ({ d: iso(new Date(parseISO(r.date).getFullYear(), parseISO(r.date).getMonth() + 1, 0, 12)), v: r.balance }))];
+      const t0 = parseISO(pts[0].d).getTime(), t1 = parseISO(pts[pts.length - 1].d).getTime();
+      const X = (d) => m.l + ((parseISO(d).getTime() - t0) / (t1 - t0)) * (W - m.l - m.r);
+      const ystep = niceStep(y.m.amount / 4);
+      const yMax = Math.ceil(y.m.amount / ystep) * ystep;
+      const Y = (v) => H2 - m.b - (v / yMax) * (H2 - m.t - m.b);
+      const yTicks = []; for (let v = 0; v <= yMax + 0.1; v += ystep) yTicks.push(v);
+      const y0 = parseISO(y.m.start).getFullYear(), y1 = parseISO(y.m.end).getFullYear();
+      const xTicks = []; for (let yy = Math.ceil(y0 / 5) * 5; yy <= y1; yy += 5) xTicks.push(yy);
+      const line = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.d).toFixed(1)},${Y(p.v).toFixed(1)}`).join('');
+      const area = `${line}L${X(pts[pts.length - 1].d).toFixed(1)},${Y(0)}L${X(pts[0].d).toFixed(1)},${Y(0)}Z`;
+      const marks = [
+        todayIso > y.m.start && todayIso < y.m.end ? { d: todayIso, label: 'nu' } : null,
+        y.m.fixedUntil < y.m.end ? { d: y.m.fixedUntil, label: 'einde rentevast' } : null,
+      ].filter(Boolean);
+      el.innerHTML = `
+        <svg viewBox="0 0 ${W} ${H2}" style="height:${H2}px" role="img" aria-label="Restschuld van ${eur0(y.m.amount)} in ${y1} naar nul">
+          <g class="grid">${yTicks.map((v) => `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}"/>`).join('')}</g>
+          <g class="axis">
+            ${yTicks.map((v) => `<text x="${m.l - 8}" y="${Y(v) + 4}" text-anchor="end">${kFmt(v)}</text>`).join('')}
+            ${xTicks.map((yy) => `<text x="${X(`${yy}-01-01`)}" y="${H2 - 8}" text-anchor="middle">${yy}</text>`).join('')}
+          </g>
+          <path d="${area}" fill="color-mix(in srgb, var(--series-1) 14%, transparent)" stroke="none"/>
+          <path class="series" d="${line}" stroke="var(--series-1)"/>
+          ${marks.map((mk) => `<g class="goal"><line x1="${X(mk.d)}" x2="${X(mk.d)}" y1="${m.t}" y2="${H2 - m.b}"/><text x="${X(mk.d) + 4}" y="${m.t + 10}">${mk.label}</text></g>`).join('')}
+          <line class="crosshair" id="mg-xh" y1="${m.t}" y2="${H2 - m.b}" style="display:none"/>
+          <circle id="mg-dot" r="4.5" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2" style="display:none"/>
+          <rect x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${H2 - m.t - m.b}" fill="transparent" id="mg-hit1"/>
+        </svg>
+        <div class="tooltip" id="mg-tip1"></div>`;
+      const svg = $('svg', el), tip = $('#mg-tip1'), xh = $('#mg-xh'), dot = $('#mg-dot');
+      hoverable($('#mg-hit1'), (ev) => {
+        const r = svg.getBoundingClientRect();
+        const mx = ((ev.clientX - r.left) / r.width) * W;
+        const tt = t0 + clamp((mx - m.l) / (W - m.l - m.r), 0, 1) * (t1 - t0);
+        let i = pts.findIndex((p) => parseISO(p.d).getTime() >= tt); if (i < 0) i = pts.length - 1;
+        const p = pts[i];
+        xh.setAttribute('x1', X(p.d)); xh.setAttribute('x2', X(p.d)); xh.style.display = '';
+        dot.setAttribute('cx', X(p.d)); dot.setAttribute('cy', Y(p.v)); dot.style.display = '';
+        const row = y.rows[i - 1];
+        tip.innerHTML = `<div class="t">${i === 0 ? `Passeren ${fmtDate(p.d, true)}` : `Eind ${fmtMonth(parseISO(p.d))}`}</div>
+          <div class="r"><span>Restschuld</span><b class="num">${eur0(p.v)}</b></div>
+          ${row ? `<div class="r"><span>Rente deze maand</span><b class="num">${eur(r2(row.interest))}</b></div><div class="r"><span>Aflossing deze maand</span><b class="num">${eur(r2(row.principal))}</b></div><div class="r"><span>Rente</span><b class="num">${fmtPct(row.rate)}</b></div>` : ''}`;
+        const px = (X(p.d) / W) * r.width;
+        tip.style.left = `${px > r.width / 2 ? px - 232 : px + 12}px`;
+        tip.style.top = '10px';
+        tip.classList.add('show');
+      }, () => { tip.classList.remove('show'); xh.style.display = 'none'; dot.style.display = 'none'; });
+    }
+
+    // ---- grafiek 2: rente en aflossing per jaar (gestapeld) ----
+    {
+      const el = $('#mg-c2');
+      const W = Math.max(300, el.clientWidth || 600);
+      const H2 = 220;
+      const m = { l: 48, r: 16, t: 14, b: 28 };
+      const ys = y.years;
+      const maxV = Math.max(...ys.map((r) => r.interest + r.principal), 1);
+      const ystep = niceStep(maxV / 4);
+      const yMax = Math.ceil((maxV * 1.02) / ystep) * ystep;
+      const Y = (v) => H2 - m.b - (v / yMax) * (H2 - m.t - m.b);
+      const slot = (W - m.l - m.r) / ys.length;
+      const bw = Math.max(3, slot - 2);
+      const X = (i) => m.l + i * slot + (slot - bw) / 2;
+      const yTicks = []; for (let v = 0; v <= yMax + 0.1; v += ystep) yTicks.push(v);
+      const rad = Math.min(4, bw / 2);
+      // afgeronde bovenkant op het bovenste segment, onderkant recht op de basislijn
+      const topRounded = (x, y0, w, h) => (h <= rad ? `M${x},${y0 + h}V${y0}H${x + w}V${y0 + h}Z`
+        : `M${x},${y0 + h}V${y0 + rad}Q${x},${y0} ${x + rad},${y0}H${x + w - rad}Q${x + w},${y0} ${x + w},${y0 + rad}V${y0 + h}Z`);
+      const curYear = today().getFullYear();
+      const bars = ys.map((r, i) => {
+        const x = X(i);
+        const yP = Y(r.principal), hP = Y(0) - yP;
+        const yI = Y(r.principal + r.interest), hI = Math.max(0, yP - yI - 2);
+        return `<g class="mg-bar${r.year === curYear ? ' cur' : ''}" data-i="${i}">
+          <rect x="${x}" y="${yP}" width="${bw}" height="${Math.max(0, hP)}" fill="var(--series-1)"/>
+          ${hI > 0 ? `<path d="${topRounded(x, yI, bw, hI)}" fill="var(--series-2)"/>` : ''}
+          <rect x="${m.l + i * slot}" y="${m.t}" width="${slot}" height="${H2 - m.t - m.b}" fill="transparent" class="hit"/>
+        </g>`;
+      }).join('');
+      const tickEvery = ys.length > 20 ? 5 : ys.length > 10 ? 2 : 1;
+      el.innerHTML = `
+        <svg viewBox="0 0 ${W} ${H2}" style="height:${H2}px" role="img" aria-label="Rente en aflossing per jaar; de rente daalt en de aflossing stijgt">
+          <g class="grid">${yTicks.map((v) => `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}"/>`).join('')}</g>
+          <g class="axis">
+            ${yTicks.map((v) => `<text x="${m.l - 8}" y="${Y(v) + 4}" text-anchor="end">${kFmt(v)}</text>`).join('')}
+            ${ys.map((r, i) => (r.year % tickEvery === 0 ? `<text x="${X(i) + bw / 2}" y="${H2 - 8}" text-anchor="middle">${r.year}</text>` : '')).join('')}
+          </g>
+          ${bars}
+        </svg>
+        <div class="tooltip" id="mg-tip2"></div>`;
+      const svg = $('svg', el), tip = $('#mg-tip2');
+      for (const g of $$('.mg-bar', el)) {
+        hoverable(g, () => {
+          const r = ys[+g.dataset.i];
+          const rect = svg.getBoundingClientRect();
+          tip.innerHTML = `<div class="t">${r.year}${r.months < 12 ? ` (${r.months} maanden)` : ''}</div>
+            <div class="r"><span><span class="dot" style="background:var(--series-2)"></span>Rente</span><b class="num">${eur0(r.interest)}</b></div>
+            <div class="r"><span><span class="dot" style="background:var(--series-1)"></span>Aflossing</span><b class="num">${eur0(r.principal)}</b></div>
+            <div class="r"><span>Fiscaal voordeel</span><b class="num">${signed(Math.round(r.benefit))}</b></div>
+            <div class="r"><span>Restschuld eind jaar</span><b class="num">${eur0(r.balance)}</b></div>`;
+          const px = ((X(+g.dataset.i) + bw / 2) / W) * rect.width;
+          tip.style.left = `${px > rect.width / 2 ? px - 232 : px + 12}px`;
+          tip.style.top = '10px';
+          tip.classList.add('show');
+          $$('.mg-bar', el).forEach((b) => b.classList.toggle('dim', b !== g));
+        }, () => { tip.classList.remove('show'); $$('.mg-bar', el).forEach((b) => b.classList.remove('dim')); });
+      }
+    }
+  }
+
+  function renderMortgageYears(y) {
+    const curYear = today().getFullYear();
+    const anyAssumed = y.years.some((r) => r.assumed);
+    const lastKnown = Math.max(...Object.keys(H.TAX).map(Number));
+    $('#mg-years').innerHTML = `
+      <div class="card-title"><h2>Per jaar</h2><span class="sub">bedragen per kalenderjaar</span></div>
+      <div class="table-scroll">
+        <table class="proj-table mg-table">
+          <thead><tr>
+            <th>Jaar</th>
+            <th class="r">Restschuld<div class="hint">eind jaar</div></th>
+            <th class="r">Rente</th>
+            <th class="r">Aflossing</th>
+            <th class="r">Fiscaal voordeel</th>
+            <th class="r">Maandlast<div class="hint">bruto</div></th>
+            <th class="r">Maandlast<div class="hint">netto</div></th>
+          </tr></thead>
+          <tbody>${y.years.map((r) => `<tr class="${r.year === curYear ? 'cur' : ''}${r.year < curYear ? ' past' : ''}">
+            <td>${r.year}${r.months < 12 ? ` <span class="hint">${r.months} mnd</span>` : ''}${r.assumed ? '<sup class="hint">*</sup>' : ''}</td>
+            <td class="r num">${eur0(r.balance)}</td>
+            <td class="r num">${eur0(r.interest)}</td>
+            <td class="r num">${eur0(r.principal)}</td>
+            <td class="r num${r.benefit < 0 ? ' neg' : ''}">${signed(Math.round(r.benefit))}</td>
+            <td class="r num">${eur0(r.grossMonthly)}</td>
+            <td class="r num"><b>${eur0(r.netMonthly)}</b></td>
+          </tr>`).join('')}</tbody>
+          <tfoot><tr>
+            <td>Totaal</td><td></td>
+            <td class="r num">${eur0(sum(y.years, (r) => r.interest))}</td>
+            <td class="r num">${eur0(sum(y.years, (r) => r.principal))}</td>
+            <td class="r num">${signed(Math.round(sum(y.years, (r) => r.benefit)))}</td>
+            <td></td><td></td>
+          </tr></tfoot>
+        </table>
+      </div>
+      <div class="hint mg-notes">
+        <p><b>Fiscaal voordeel</b> = (betaalde rente${y.m.costs ? ' + aftrekbare kosten in het eerste jaar' : ''} − eigenwoningforfait) × aftrektarief, volgens de verdeling en schijven bij de rekentool hieronder. Negatief betekent: het forfait is hoger dan de rente, dan betalen jullie per saldo belasting.</p>
+        <p><b>Maandlast netto</b> = bruto maandlast − fiscaal voordeel per maand.${y.years[0].months < 12 ? ` In ${y.years[0].year} telt ook de rente over de gebroken periode (${eur(y.broken)}, passeren tot ${fmtDate(y.first)}) mee in de rente.` : ''}</p>
+        ${y.m.fixedUntil < y.m.end ? `<p>Na ${fmtDate(y.m.fixedUntil, true)} is gerekend met ${fmtPct(y.m.rateAfter)} rente${y.m.rateAfter === y.m.rate ? ' (dezelfde rente; de echte rente is dan nog niet bekend)' : ''}.</p>` : ''}
+        ${anyAssumed ? `<p>* Voor jaren na ${lastKnown} zijn de tarieven van ${lastKnown} gebruikt en een WOZ-stijging van ${fmtPct(Number(y.m.wozGrowth) || 0, 1)} per jaar.</p>` : ''}
+        ${!(y.m.woz > 0) ? '<p class="warn">Vul de WOZ-waarde in bij de gegevens hieronder; zonder WOZ-waarde is het eigenwoningforfait € 0 en valt het fiscaal voordeel te hoog uit.</p>' : ''}
+      </div>`;
+  }
+
+  function renderMortgageTool() {
+    const host = $('#mg-tool');
+    const m = mgData();
+    const y = mgCalc();
+    const t = today();
+    const years = y.years.map((r) => r.year).filter((yy) => yy >= t.getFullYear() - 1 && yy <= t.getFullYear() + 1);
+    if (mgUi.year == null || !years.includes(mgUi.year)) mgUi.year = years.includes(t.getFullYear() + (t.getMonth() >= 9 ? 1 : 0)) ? t.getFullYear() + (t.getMonth() >= 9 ? 1 : 0) : years[years.length - 1];
+    const names = mgNames();
+    const p = H.provisional(m, mgUi.year, names);
+    const nm = H.normalize(m).m;
+    const tx = p.tax;
+    const row = p.row;
+    const total = sum(p.partners, (x) => x.monthBenefit);
+    const yr = mgUi.year;
+    const isStart = yr === y.startYear;
+    const bracketSel = (key, val, who) => `<select class="input" data-mg-tool="${key}" aria-label="Schijf van ${esc(who)}">
+        <option value="s2" ${val !== 's1' ? 'selected' : ''}>Tweede schijf of hoger (${fmtPct(tx.max)})</option>
+        <option value="s1" ${val === 's1' ? 'selected' : ''}>Eerste schijf (${fmtPct(tx.s1)})</option></select>`;
+    host.innerHTML = `
+      <div class="card-title"><h2>Rekentool voorlopige aanslag</h2><span class="sub">maandelijkse teruggaaf van de Belastingdienst</span></div>
+      <div class="mg-tool-ctl">
+        <div class="field"><label for="mg-t-year">Belastingjaar</label>
+          <select class="input" id="mg-t-year" data-mg-tool="year">${years.map((yy) => `<option ${yy === yr ? 'selected' : ''}>${yy}</option>`).join('')}</select></div>
+        <div class="field"><label for="mg-t-split">Verdeling van de aftrek</label>
+          <input type="range" id="mg-t-split" data-mg-tool="split" min="0" max="100" step="5" value="${nm.split}" aria-label="Deel van ${esc(names[0])} in procenten">
+          <div class="hint"><b>${esc(names[0])} ${nm.split}%</b> · <b>${esc(names[1])} ${100 - nm.split}%</b></div></div>
+        <div class="field"><label>Schijf ${esc(names[0])}</label>${bracketSel('bracketA', nm.bracketA, names[0])}</div>
+        <div class="field"><label>Schijf ${esc(names[1])}</label>${bracketSel('bracketB', nm.bracketB, names[1])}</div>
+      </div>
+      <div class="hint" style="margin:-6px 0 12px">Eerste schijf alleen als het belastbaar inkomen van die partner onder de grens van de eerste schijf blijft (in 2026 € 38.883). Fiscale partners mogen de aftrek vrij verdelen; zitten jullie allebei in de tweede schijf, dan maakt de verdeling voor het totaal niet uit.</div>
+
+      <div class="callout mg-result">Verwachte teruggaaf in ${yr}: <b class="num">${eur0(total)} per maand</b> (${eur0(total * 12)} per jaar)${p.partners.length > 1 ? `, ${p.partners.map((x) => `${esc(x.name)} ${eur0(x.monthBenefit)}`).join(' en ')} per maand` : ''}.${tx.assumed ? ` <span class="hint">Tarieven ${yr} nog niet bekend; gerekend met ${tx.year}.</span>` : ''}</div>
+
+      <h3 class="mg-sub">Dit vul je in bij de Belastingdienst</h3>
+      <table class="proj-table mg-fill">
+        <thead><tr><th>Vraag</th>${p.partners.map((x) => `<th class="r">${esc(x.name)}</th>`).join('')}${p.partners.length > 1 ? '<th class="r">Samen</th>' : ''}</tr></thead>
+        <tbody>
+          <tr><td>WOZ-waarde van de woning<div class="hint">WOZ-beschikking ${yr} (waarde op 1 januari ${yr - 1}); nog niet binnen? Neem die van ${yr - 1}.</div></td>${p.partners.map(() => `<td class="r num">${row.woz > 0 ? eur0(row.woz) : '—'}</td>`).join('')}${p.partners.length > 1 ? '<td></td>' : ''}</tr>
+          <tr><td>Periode eigen woning</td>${p.partners.map(() => `<td class="r">${isStart ? `${fmtDate(nm.start)} – 31 dec` : 'hele jaar'}</td>`).join('')}${p.partners.length > 1 ? '<td></td>' : ''}</tr>
+          <tr><td><b>Betaalde hypotheekrente in ${yr}</b><div class="hint">Ieder vult het eigen deel in.${isStart && row.costs ? ` Incl. ${eur0(row.costs)} aftrekbare kosten bij het afsluiten.` : ''}</div></td>${p.partners.map((x) => `<td class="r num"><b>${eur0(x.interest)}</b></td>`).join('')}${p.partners.length > 1 ? `<td class="r num">${eur0(row.deductible)}</td>` : ''}</tr>
+          <tr><td>Eigenwoningforfait<div class="hint">Berekent de Belastingdienst zelf (${fmtPct(tx.ewf)} van de WOZ-waarde); ter controle.</div></td>${p.partners.map((x) => `<td class="r num">${eur0(x.forfait)}</td>`).join('')}${p.partners.length > 1 ? `<td class="r num">${eur0(row.forfait)}</td>` : ''}</tr>
+          <tr><td>Aftrekpost eigen woning<div class="hint">rente − forfait</div></td>${p.partners.map((x) => `<td class="r num">${eur0(Math.max(0, -x.saldo))}</td>`).join('')}${p.partners.length > 1 ? `<td class="r num">${eur0(Math.max(0, -row.saldo))}</td>` : ''}</tr>
+          <tr><td>Teruggaaf per maand<div class="hint">aftrekpost × ${[...new Set(p.partners.map((x) => fmtPct(x.rate)))].join(' / ')} ÷ 12</div></td>${p.partners.map((x) => `<td class="r num"><b>${eur0(x.monthBenefit)}</b></td>`).join('')}${p.partners.length > 1 ? `<td class="r num"><b>${eur0(total)}</b></td>` : ''}</tr>
+        </tbody>
+      </table>
+      <ol class="mg-steps">
+        <li>Log in op <b>Mijn Belastingdienst</b> met DigiD${p.partners.length > 1 ? ' (ieder met de eigen DigiD)' : ''}.</li>
+        <li>Kies <b>Voorlopige aanslag ${yr} aanvragen of wijzigen</b>.</li>
+        <li>Vul bij <b>eigen woning</b> de WOZ-waarde, de periode en je deel van de betaalde hypotheekrente in, zoals in de tabel hierboven.</li>
+        <li>Vul ook jullie verwachte inkomen in (loon, vakantiegeld en dergelijke): dat staat niet in dit dashboard.</li>
+        <li>De Belastingdienst rekent de teruggaaf zelf uit en betaalt die per maand uit. Vraag je pas in de loop van ${yr} aan, dan wordt het bedrag over de resterende maanden verdeeld.</li>
+      </ol>
+      <div class="hint">Schatting: de Belastingdienst rekent met jullie hele inkomen en heffingskortingen, dus het echte bedrag kan iets afwijken. Na afloop van het jaar wordt het verrekend met de aangifte.</div>`;
+  }
+
+  /** Formulier met de gegevens van de lening; opslaan geldt voor jullie allebei */
+  function renderMortgageForm() {
+    const host = $('#mg-form');
+    const m = mgData();
+    const open = !m;
+    if (!host.dataset.built) {
+      host.dataset.built = '1';
+      host.innerHTML = `
+        <details class="mg-details" ${open ? 'open' : ''}>
+          <summary><h2>Gegevens van de lening</h2><span class="sub" id="mg-form-sub"></span></summary>
+          <p class="hint" style="margin-top:0">Deze gegevens worden alleen in jullie afgeschermde database opgeslagen, niet in de code van het dashboard.</p>
+          <div class="mg-form">
+            <div class="field"><label for="mg-amount">Oorspronkelijk bedrag</label><div class="money"><input class="input num" id="mg-amount" inputmode="decimal"></div></div>
+            <div class="field"><label for="mg-type">Hypotheekvorm</label><select class="input" id="mg-type"><option value="annuiteit">Annuïteit</option><option value="lineair">Lineair</option></select></div>
+            <div class="field"><label for="mg-start">Passeerdatum</label><input class="input" id="mg-start" type="date"></div>
+            <div class="field"><label for="mg-end">Einddatum leningdeel</label><input class="input" id="mg-end" type="date"></div>
+            <div class="field"><label for="mg-rate">Rente</label><div class="pct-input"><input class="input num" id="mg-rate" inputmode="decimal"><span>%</span></div></div>
+            <div class="field"><label for="mg-fixed">Rente vast tot</label><input class="input" id="mg-fixed" type="date"></div>
+            <div class="field"><label for="mg-rate-after">Rente daarna (aanname)</label><div class="pct-input"><input class="input num" id="mg-rate-after" inputmode="decimal" placeholder="zelfde"><span>%</span></div></div>
+            <div class="field"><label for="mg-costs">Aftrekbare kosten bij afsluiten</label><div class="money"><input class="input num" id="mg-costs" inputmode="decimal" placeholder="0"></div><div class="hint">Advies, taxatie, hypotheekakte, NHG-provisie; alleen in het jaar van passeren.</div></div>
+            <div class="field"><label for="mg-woz">WOZ-waarde</label><div class="money"><input class="input num" id="mg-woz" inputmode="decimal"></div></div>
+            <div class="field"><label for="mg-woz-year">Waarde op 1 januari van</label><input class="input num" id="mg-woz-year" inputmode="numeric"><div class="hint" id="mg-woz-year-hint">De peildatum op de WOZ-beschikking.</div></div>
+            <div class="field"><label for="mg-woz-growth">WOZ-stijging per jaar (aanname)</label><div class="pct-input"><input class="input num" id="mg-woz-growth" inputmode="decimal" placeholder="0"><span>%</span></div></div>
+          </div>
+          <div class="mg-form-foot"><button class="btn btn-primary" id="mg-save">Opslaan</button><span class="hint" id="mg-form-msg"></span></div>
+        </details>`;
+      host.addEventListener('input', () => { mgUi.dirty = true; $('#mg-form-msg').textContent = 'Nog niet opgeslagen'; mgWozHint(); });
+      $('#mg-save').addEventListener('click', saveMortgage);
+    }
+    $('#mg-form-sub').textContent = m ? `${eur0(m.amount)} · ${fmtPct(m.rate)} · ${fmtDate(m.start, true)} – ${fmtDate(m.end, true)}` : 'nog niet ingevuld';
+    if (mgUi.dirty) return;
+    const v = m || {};
+    $('#mg-amount').value = v.amount ? String(v.amount).replace('.', ',') : '';
+    $('#mg-type').value = v.type || 'annuiteit';
+    $('#mg-start').value = v.start || '';
+    $('#mg-end').value = v.end || '';
+    $('#mg-rate').value = pctIn(v.rate);
+    $('#mg-fixed').value = v.fixedUntil || '';
+    $('#mg-rate-after').value = v.rateAfter != null && v.rateAfter !== v.rate ? pctIn(v.rateAfter) : '';
+    $('#mg-costs').value = v.costs ? String(v.costs).replace('.', ',') : '';
+    $('#mg-woz').value = v.woz ? String(v.woz).replace('.', ',') : '';
+    // opgeslagen als belastingjaar; de peildatum (1 januari) ligt een jaar eerder
+    $('#mg-woz-year').value = (v.wozYear || today().getFullYear()) - 1;
+    mgWozHint();
+    $('#mg-woz-growth').value = v.wozGrowth ? pctIn(v.wozGrowth) : '';
+  }
+
+  /** Uitleg onder de peildatum: voor welk belastingjaar die WOZ-waarde geldt */
+  function mgWozHint() {
+    const y = Number($('#mg-woz-year').value);
+    $('#mg-woz-year-hint').textContent = y > 1990 && y < 2200
+      ? `Peildatum op de WOZ-beschikking; telt voor belastingjaar ${y + 1}.`
+      : 'De peildatum op de WOZ-beschikking.';
+  }
+
+  function saveMortgage() {
+    const old = mgData() || {};
+    const val = (id) => $(id).value.trim();
+    const next = {
+      ...old,
+      amount: parseAmount(val('#mg-amount')),
+      type: val('#mg-type') === 'lineair' ? 'lineair' : 'annuiteit',
+      start: val('#mg-start'),
+      end: val('#mg-end'),
+      rate: parsePct(val('#mg-rate')),
+      fixedUntil: val('#mg-fixed') || val('#mg-end'),
+      rateAfter: val('#mg-rate-after') === '' ? null : parsePct(val('#mg-rate-after')),
+      costs: parseAmount(val('#mg-costs')),
+      woz: parseAmount(val('#mg-woz')),
+      wozYear: (Number(val('#mg-woz-year')) || today().getFullYear() - 1) + 1,
+      wozGrowth: parsePct(val('#mg-woz-growth')) || 0,
+    };
+    const chk = H.normalize(next);
+    if (!chk.ok) { $('#mg-form-msg').innerHTML = `<span class="err">${esc(chk.errors.join(' '))}</span>`; return; }
+    mgUi.dirty = false;
+    dispatch('config', { settings: { mortgage: next } });
+    $('#mg-form-msg').textContent = '';
+    toast('Hypotheek opgeslagen (voor jullie allebei)');
+    render();
+  }
+
+  /** Keuzes in de rekentool: jaar alleen op dit apparaat, verdeling en schijven gedeeld */
+  document.addEventListener('input', (ev) => {
+    const el = ev.target.closest?.('[data-mg-tool="split"]');
+    if (!el) return;
+    const names = mgNames();
+    el.nextElementSibling.innerHTML = `<b>${esc(names[0])} ${el.value}%</b> · <b>${esc(names[1])} ${100 - el.value}%</b>`;
+  });
+  document.addEventListener('change', (ev) => {
+    const el = ev.target.closest?.('[data-mg-tool]');
+    if (!el || !mgData()) return;
+    const k = el.dataset.mgTool;
+    if (k === 'year') { mgUi.year = Number(el.value); renderMortgageTool(); return; }
+    const v = k === 'split' ? Number(el.value) : el.value;
+    if (mgData()[k] === v) return;
+    dispatch('config', { settings: { mortgage: { ...mgData(), [k]: v } } });
+    toast('Opgeslagen (voor jullie allebei)');
+    render();
+  });
 
   /* ---------- verloop totaal gespaard & belegd ---------- */
   let trendRange = 'all';
@@ -2510,7 +2898,7 @@
   $$('dialog').forEach((d) => d.addEventListener('click', (ev) => { if (ev.target === d) d.close(); }));
 
   let rz;
-  window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { renderTrend(); drawProjection(); }, 120); });
+  window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (PAGE === 'hypotheek') { drawMortgage(); return; } renderTrend(); drawProjection(); }, 120); });
 
   /* ---------- start ---------- */
   $('#file-import')?.addEventListener('change', importFile);
@@ -2526,7 +2914,7 @@
     if (SANDBOX) {
       document.body.classList.add('sandbox');
       document.title = '🧪 Test · Spaar-dashboard';
-      $('.brand h1').textContent = PAGE === 'projectie' ? 'Projectie (test)' : 'Test-dashboard';
+      $('.brand h1').textContent = PAGE === 'projectie' ? 'Projectie (test)' : PAGE === 'hypotheek' ? 'Hypotheek (test)' : 'Test-dashboard';
       // Kopie van echte gegevens alleen tonen als er op dit apparaat iemand is ingelogd
       const hasSession = Object.keys(localStorage).some((k) => /^sb-.*-auth-token$/.test(k));
       if (CFG.supabaseUrl && CFG.supabaseKey && !hasSession && !CFG.cacheNamespace) clearSandbox();

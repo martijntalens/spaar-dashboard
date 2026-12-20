@@ -25,6 +25,7 @@
       </div>
       <div class="topbar-actions">
         <div class="who" role="group" aria-label="Wie gebruikt het dashboard" id="who"></div>
+        <a class="btn" id="btn-mortgage" href="hypotheek.html" data-keep-query title="Verloop van de hypotheek en voorlopige aanslag" aria-label="Hypotheek">🏠<span class="lbl"> Hypotheek</span></a>
         <a class="btn" id="btn-help" href="uitleg.html" title="Uitleg bij alle functies" aria-label="Hoe werkt het?">❓<span class="lbl"> Hoe werkt het?</span></a>
         <button class="btn" id="btn-settings" data-action="open-settings" title="Instellingen, potjes en back-up" aria-label="Instellingen, potjes en back-up">⚙️<span class="lbl"> Instellingen</span></button>
       </div>
@@ -106,6 +107,10 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <!-- Supabase-gegevens voor synchronisatie (leeg = alleen dit apparaat) -->
+  <script>
+    // Naar een andere pagina met dezelfde parameters (bijv. het test-dashboard)
+    document.querySelectorAll('[data-keep-query]').forEach((a) => { a.href = a.getAttribute('href') + location.search; });
+  </script>
   <script src="js/config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
   <script src="js/app.js" defer></script>

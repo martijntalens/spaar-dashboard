@@ -199,6 +199,34 @@
           <div class="warn-box"><span class="ic">⚠️</span><div>Een projectie rekent met een vast rendement per jaar. In het echt schommelt rendement, en kan het ook negatief zijn. Gebruik het als rekenvoorbeeld, niet als voorspelling of advies.</div></div>
         </section>
 
+        <!-- Hypotheek -->
+        <section class="card help-section" id="hypotheek" data-title="Hypotheek" data-icon="🏠">
+          <h2><span class="i">🏠</span>Hypotheek</h2>
+          <p class="lead">Het verloop van de hypotheek, de bedragen per jaar en een rekentool voor de maandelijkse teruggaaf van de Belastingdienst.</p>
+          <p>Tik bovenaan het dashboard op <span class="kbd">🏠 Hypotheek</span>. De eerste keer vul je onderaan bij <b>Gegevens van de lening</b> het bedrag, de passeerdatum, de einddatum, de rente, de rentevaste periode en de WOZ-waarde in. Die gegevens staan alleen in jullie afgeschermde database, niet in de code van het dashboard, en gelden voor jullie allebei.</p>
+          <dl class="def">
+            <dt>Nu</dt><dd>De restschuld na de laatst betaalde maand, de bruto en netto maandlast van dit jaar en hoe lang de rente nog vaststaat.</dd>
+            <dt>Verloop</dt><dd>Een grafiek met de restschuld tot de einddatum, met een streep bij <i>nu</i> en bij het <i>einde van de rentevaste periode</i>. Daaronder per jaar hoeveel er naar rente en naar aflossing gaat: bij een annuïteitenhypotheek daalt de rente en stijgt de aflossing. Beweeg of tik voor de bedragen.</dd>
+            <dt>Per jaar</dt><dd>Per kalenderjaar de restschuld aan het eind van het jaar, de betaalde rente, de aflossing, het fiscaal voordeel en de maandlast bruto en netto. Het huidige jaar is gemarkeerd.</dd>
+          </dl>
+          <h3>Hoe er gerekend wordt</h3>
+          <ul>
+            <li>De eerste maandtermijn begint op de 1e van de maand na het passeren. De rente over de dagen daarvoor (de <i>gebroken periode</i>) telt mee in het eerste jaar.</li>
+            <li>De rente over een maand telt mee in het jaar waarin die maand valt, zoals op de jaaropgave van de bank. Vergelijk het eerste jaar gerust met de jaaropgave: kleine verschillen kunnen ontstaan door de manier waarop de bank dagen telt.</li>
+            <li><b>Fiscaal voordeel</b> = (betaalde rente − eigenwoningforfait) × aftrektarief. Het forfait is 0,35% van de WOZ-waarde (in het jaar van passeren naar rato). Het aftrektarief is maximaal het tarief van de tweede schijf: 37,48% in 2025, 37,56% in 2026 en 38,02% in 2027. Voor latere jaren wordt 2027 aangehouden.</li>
+            <li>Na de rentevaste periode wordt gerekend met dezelfde rente, tenzij je bij de gegevens een andere rente invult.</li>
+          </ul>
+          <h3>Rekentool voorlopige aanslag</h3>
+          <p>Met een voorlopige aanslag krijg je de hypotheekrenteaftrek al per maand terug, in plaats van pas na de aangifte. De tool laat per partner zien wat je invult in <b>Mijn Belastingdienst</b> → <i>Voorlopige aanslag aanvragen of wijzigen</i>:</p>
+          <ul>
+            <li>de <b>WOZ-waarde</b> (van de WOZ-beschikking van dat jaar) en de periode;</li>
+            <li>de <b>hypotheekrente die je in dat jaar betaalt</b>, ieder het eigen deel volgens de verdeling;</li>
+            <li>ter controle het eigenwoningforfait en de verwachte teruggaaf per maand.</li>
+          </ul>
+          <p>Kies het belastingjaar, de verdeling van de aftrek tussen jullie en per partner de schijf. Fiscale partners mogen de aftrek vrij verdelen. Zitten jullie allebei in de tweede schijf, dan maakt de verdeling voor het totaal niet uit. De verdeling en de schijven worden voor jullie allebei bewaard.</p>
+          <div class="warn-box"><span class="ic">⚠️</span><div>De teruggaaf is een schatting. De Belastingdienst rekent met jullie hele inkomen en de heffingskortingen. Na afloop van het jaar wordt de voorlopige aanslag verrekend met de aangifte.</div></div>
+        </section>
+
         <!-- Potjes -->
         <section class="card help-section" id="potjes" data-title="Spaarpotjes" data-icon="🫙">
           <h2><span class="i">🫙</span>Spaarpotjes</h2>
@@ -214,7 +242,7 @@
           <ul>
             <li>Het <b>saldo</b> en, als er iets gepland staat, het bedrag daarna.</li>
             <li>Een <b>balk met kleur</b> en een label zoals <i>Vol</i>, <i>Aanvullen</i> of <i>In opbouw</i>.</li>
-            <li>Hoeveel er <b>deze periode bij</b> is gekomen.</li>
+            <li>De <b>stand aan het begin van de periode</b> (vlak voor de laatste maandinleg), en hoeveel er <b>deze periode bij</b> is gekomen en <b>af</b> is gegaan. Correcties van de stand tellen niet mee als erbij of eraf.</li>
             <li>Een <b>toelichting</b>. Op je telefoon zie je twee regels; tik erop om alles te lezen.</li>
           </ul>
           <h3>De knoppen</h3>
