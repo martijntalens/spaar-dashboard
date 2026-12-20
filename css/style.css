@@ -752,7 +752,13 @@ body[data-page="hypotheek"] .wrap > .card { margin-bottom: 16px; }
 .mg-table td:first-child { white-space: nowrap; }
 .mg-notes p { margin: 8px 0 0; }
 .mg-notes .warn { color: var(--warning-ink); }
-.mg-tool-ctl { display: grid; grid-template-columns: 0.8fr 1.4fr 1fr 1fr; gap: 0 14px; align-items: start; }
+.mg-tool-ctl { display: grid; grid-template-columns: 0.8fr 1.1fr 1.3fr; gap: 0 14px; align-items: start; }
+.mg-cmp { margin-bottom: 10px; }
+.mg-cmp td:not(:first-child), .mg-cmp th { white-space: nowrap; }
+.callout.mg-callout-warn { background: color-mix(in srgb, var(--warning) 18%, var(--surface-1)); }
+.mg-test-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; background: color-mix(in srgb, var(--warning) 18%, var(--surface-1)); border: 1px solid color-mix(in srgb, var(--warning) 45%, transparent); border-radius: var(--radius-sm); padding: 10px 14px; margin-bottom: 16px; font-size: 14px; }
+.mg-test-banner[hidden] { display: none; }
+.mg-test-note { background: color-mix(in srgb, var(--warning) 14%, var(--surface-1)); border-radius: 10px; padding: 10px 12px; font-size: 13px; margin-bottom: 12px; }
 .mg-tool-ctl input[type=range] { width: 100%; accent-color: var(--accent); margin-top: 8px; }
 .mg-result { font-size: 14px; }
 .mg-fill td:not(:first-child) { white-space: nowrap; }

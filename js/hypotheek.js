@@ -193,24 +193,37 @@
     return { ...s, years };
   }
 
-  /** Wat in te vullen bij de voorlopige aanslag voor een jaar, per partner */
-  function provisional(input, year, names = ['Partner 1', 'Partner 2']) {
+  /** Wat in te vullen bij de voorlopige aanslag voor een jaar, per partner.
+      interestYear: het jaar waarvan de betaalde rente wordt opgegeven (standaard hetzelfde jaar).
+      Geeft zowel de opgegeven variant (partners) als de werkelijke (actual) terug. */
+  function provisional(input, year, names = ['Partner 1', 'Partner 2'], interestYear = year) {
     const y = yearly(input);
     if (!y) return null;
     const row = y.years.find((x) => x.year === year);
     if (!row) return null;
+    const src = y.years.find((x) => x.year === interestYear) || row;
     const m = y.m;
     const shares = [m.split / 100, 1 - m.split / 100];
     const brackets = [m.bracketA, m.bracketB];
-    const partners = shares.map((sh, i) => {
+    // eenmalige kosten horen alleen bij het jaar van passeren; bij een ander jaar telt alleen de rente
+    const declared = src.year === row.year ? row.deductible : src.interest;
+    const partnersFor = (deductible) => shares.map((sh, i) => {
       const rate = bracketRate(brackets[i], year);
-      const interest = r2(row.deductible * sh);
+      const interest = r2(deductible * sh);
       const forfait = r2(row.forfait * sh);
       const saldo = r2(forfait - interest);
       const yearBenefit = saldo <= 0 ? r2((-saldo * rate) / 100) : r2((-(saldo - saldo * hillenFactor(year)) * rate) / 100);
       return { name: names[i], share: sh, rate, interest, forfait, saldo, yearBenefit, monthBenefit: r2(yearBenefit / 12) };
     }).filter((p) => p.share > 0);
-    return { year, row, partners, tax: taxFor(year) };
+    const partners = partnersFor(declared);
+    const actual = partnersFor(row.deductible);
+    const total = (list) => r2(list.reduce((a, p) => a + p.yearBenefit, 0));
+    return {
+      year, row, interestYear: src.year, declared, partners, actual, tax: taxFor(year),
+      declaredYear: total(partners), actualYear: total(actual),
+      // > 0: bij de definitieve aanslag nog terug; < 0: terugbetalen
+      settle: r2(total(actual) - total(partners)),
+    };
   }
 
   window.Hypotheek = { TAX, taxFor, hillenFactor, forfaitYear, normalize, schedule, yearly, provisional, wozFor, wozInfo, wozValuesOf };
