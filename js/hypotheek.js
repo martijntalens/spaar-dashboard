@@ -44,7 +44,18 @@
   }
 
   /* ---------- lening ---------- */
-  const DEFAULTS = { type: 'annuiteit', rateAfter: null, woz: 0, wozYear: null, wozGrowth: 0, costs: 0, split: 100, bracketA: 's2', bracketB: 's2' };
+  const DEFAULTS = { type: 'annuiteit', rateAfter: null, wozValues: null, wozGrowth: 0, costs: 0, split: 100, bracketA: 's2', bracketB: 's2' };
+
+  /** WOZ-waarden per peildatumjaar ({ "2025": 300000 }). Oude opslag (één woz + belastingjaar) wordt omgezet. */
+  function wozValuesOf(m) {
+    const out = {};
+    if (m.wozValues && typeof m.wozValues === 'object') {
+      for (const [k, v] of Object.entries(m.wozValues)) if (/^\d{4}$/.test(k) && Number(v) > 0) out[k] = Number(v);
+    } else if (Number(m.woz) > 0) {
+      out[String((Number(m.wozYear) || new Date().getFullYear()) - 1)] = Number(m.woz);
+    }
+    return out;
+  }
 
   /** Controleert en vult de invoer aan. Geeft { ok, m, errors } */
   function normalize(input) {
@@ -61,6 +72,9 @@
     if (!isDate(m.fixedUntil)) m.fixedUntil = m.end;
     if (!(m.rateAfter >= 0 && m.rateAfter < 20)) m.rateAfter = m.rate;
     m.split = Math.min(100, Math.max(0, Number(m.split ?? 100)));
+    m.wozValues = wozValuesOf(m);
+    m.wozGrowth = Number(m.wozGrowth) || 0;
+    delete m.woz; delete m.wozYear;
     return { ok: !errors.length, m, errors };
   }
 
@@ -102,12 +116,21 @@
     return { m, rows, broken, first: iso(first), months: N, startYear: start.getFullYear() };
   }
 
-  /** WOZ-waarde voor een belastingjaar, uitgaande van een vaste stijging per jaar */
-  function wozFor(m, year) {
-    const base = Number(m.woz) || 0;
-    const by = Number(m.wozYear) || year;
-    return r2(base * Math.pow(1 + (Number(m.wozGrowth) || 0) / 100, year - by));
+  /** WOZ-waarde voor een belastingjaar: de waarde op 1 januari van het jaar ervoor.
+      Ontbreekt die, dan de dichtstbijzijnde bekende waarde, met de aangenomen stijging per jaar.
+      Geeft { value, peil, exact, from } */
+  function wozInfo(m, year) {
+    const vals = wozValuesOf(m);
+    const peil = year - 1;
+    const g = 1 + (Number(m.wozGrowth) || 0) / 100;
+    if (vals[peil]) return { value: vals[peil], peil, exact: true, from: peil };
+    const keys = Object.keys(vals).map(Number).sort((a, b) => a - b);
+    if (!keys.length) return { value: 0, peil, exact: false, from: null };
+    const before = keys.filter((k) => k < peil).pop();
+    const from = before ?? keys[0];
+    return { value: r2(vals[from] * Math.pow(g, peil - from)), peil, exact: false, from };
   }
+  const wozFor = (m, year) => wozInfo(m, year).value;
   /** Aftrektarief van één partner in een jaar */
   const bracketRate = (bracket, year) => (bracket === 's1' ? taxFor(year).s1 : taxFor(year).max);
   /** Gewogen aftrektarief over beide partners, volgens de verdeling */
@@ -115,7 +138,8 @@
 
   /** Fiscale berekening voor één jaar, uitgaande van de rente die in dat jaar is betaald */
   function fiscal(m, year, interest, startYear, startIso) {
-    const woz = wozFor(m, year);
+    const wi = wozInfo(m, year);
+    const woz = wi.value;
     let forfait = forfaitYear(woz, year);
     if (year === startYear) {
       // forfait alleen over de dagen dat de woning eigen woning was
@@ -135,7 +159,7 @@
       hillen = r2(saldo * hillenFactor(year));
       benefit = r2((-(saldo - hillen) * rate) / 100);
     }
-    return { woz, forfait, costs, deductible, saldo, hillen, rate, benefit, assumed: taxFor(year).assumed };
+    return { woz, wozExact: wi.exact, wozFrom: wi.from, forfait, costs, deductible, saldo, hillen, rate, benefit, assumed: taxFor(year).assumed };
   }
 
   /** Overzicht per kalenderjaar */
@@ -189,5 +213,5 @@
     return { year, row, partners, tax: taxFor(year) };
   }
 
-  window.Hypotheek = { TAX, taxFor, hillenFactor, forfaitYear, normalize, schedule, yearly, provisional, wozFor };
+  window.Hypotheek = { TAX, taxFor, hillenFactor, forfaitYear, normalize, schedule, yearly, provisional, wozFor, wozInfo, wozValuesOf };
 })();

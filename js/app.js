@@ -1429,13 +1429,14 @@
     if (!H) return;
     renderMortgageForm();
     const y = mgCalc();
-    const ids = ['#mg-now', '#mg-chart', '#mg-years', '#mg-tool'];
+    const ids = ['#mg-now', '#mg-woz', '#mg-chart', '#mg-years', '#mg-tool'];
     if (!y) {
       for (const id of ids) $(id).hidden = true;
       return;
     }
     for (const id of ids) $(id).hidden = false;
     renderMortgageNow(y);
+    renderMortgageWoz(y);
     drawMortgage();
     renderMortgageYears(y);
     renderMortgageTool();
@@ -1457,6 +1458,77 @@
         <div><div class="k">Maandlast netto ${cur.year}</div><div class="v num">${eur(cur.netMonthly)}</div><div class="s">na fiscaal voordeel</div></div>
         <div><div class="k">Rente vast tot</div><div class="v">${fmtDate(y.m.fixedUntil, true)}</div><div class="s">nog ${yearsLeft.toLocaleString('nl-NL', { maximumFractionDigits: 1 })} jaar</div></div>
       </div>`;
+  }
+
+  /** WOZ-waarden per peildatum; elke wijziging wordt direct opgeslagen en doorgerekend */
+  function renderMortgageWoz(y) {
+    const host = $('#mg-woz');
+    const vals = H.wozValuesOf(y.m);
+    const keys = Object.keys(vals).map(Number).sort((a, b) => a - b);
+    const nextPeil = keys.length ? keys[keys.length - 1] + 1 : today().getFullYear() - 1;
+    const forfaitFor = (taxYear) => y.years.find((r) => r.year === taxYear)?.forfait;
+    const g = Number(y.m.wozGrowth) || 0;
+    if (!host.dataset.built) {
+      host.dataset.built = '1';
+      host.addEventListener('change', (ev) => {
+        const t = ev.target;
+        if (t.matches('[data-woz-peil]')) {
+          const v = parseAmount(t.value);
+          if (!(v > 0)) { renderMortgage(); return; }
+          saveWoz({ ...H.wozValuesOf(mgData()), [t.dataset.wozPeil]: v });
+        } else if (t.id === 'mg-woz-growth') {
+          const n = parsePct(t.value);
+          if (n == null || n < -20 || n > 20) { renderMortgage(); return; }
+          saveWoz(H.wozValuesOf(mgData()), n);
+        }
+      });
+      host.addEventListener('click', (ev) => {
+        const del = ev.target.closest('[data-woz-del]');
+        if (del) {
+          const v = { ...H.wozValuesOf(mgData()) };
+          delete v[del.dataset.wozDel];
+          saveWoz(v);
+        }
+        if (ev.target.closest('#mg-woz-add')) addWoz();
+      });
+      host.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' && ev.target.closest('.mg-woz-new')) { ev.preventDefault(); addWoz(); }
+      });
+    }
+    host.innerHTML = `
+      <div class="card-title"><h2>WOZ-waarde</h2><span class="sub">per peildatum, van de WOZ-beschikking</span></div>
+      ${keys.length ? `
+      <table class="proj-table mg-woz-table">
+        <thead><tr><th>Waarde op</th><th>Telt voor</th><th class="r">WOZ-waarde</th><th class="r hide-sm">Eigenwoningforfait</th><th></th></tr></thead>
+        <tbody>${keys.map((k) => `<tr>
+          <td>1 januari ${k}</td>
+          <td>belastingjaar ${k + 1}</td>
+          <td class="r"><div class="money mg-woz-in"><input class="input num" data-woz-peil="${k}" inputmode="decimal" value="${esc(eur0(vals[k]).replace(/[€\s]/g, ''))}" aria-label="WOZ-waarde op 1 januari ${k}"></div></td>
+          <td class="r num hide-sm">${forfaitFor(k + 1) != null ? eur0(forfaitFor(k + 1)) : '—'}</td>
+          <td class="r"><button class="btn btn-ghost btn-sm" data-woz-del="${k}" title="Verwijderen" aria-label="WOZ-waarde op 1 januari ${k} verwijderen">🗑</button></td>
+        </tr>`).join('')}</tbody>
+      </table>` : '<p class="hint warn" style="margin-top:0">Nog geen WOZ-waarde: het eigenwoningforfait is € 0 en het fiscaal voordeel valt te hoog uit.</p>'}
+      <div class="mg-woz-new">
+        <div class="field"><label for="mg-woz-new-year">Waarde op 1 januari van</label><input class="input num" id="mg-woz-new-year" inputmode="numeric" value="${nextPeil}"></div>
+        <div class="field"><label for="mg-woz-new-val">WOZ-waarde</label><div class="money"><input class="input num" id="mg-woz-new-val" inputmode="decimal" placeholder="bijv. 300.000"></div></div>
+        <button class="btn" id="mg-woz-add">＋ Toevoegen</button>
+      </div>
+      <div class="mg-woz-growth">Jaren zonder WOZ-waarde: de laatst bekende waarde + <input class="input num tiny" id="mg-woz-growth" inputmode="decimal" value="${esc(pctIn(g))}" aria-label="Aangenomen WOZ-stijging per jaar">% per jaar</div>
+      <div class="hint">Een wijziging wordt meteen doorgerekend in de tabel per jaar en de rekentool, en geldt voor jullie allebei. De restschuld, rente en bruto maandlast veranderen niet: de WOZ-waarde telt alleen mee in het eigenwoningforfait.</div>`;
+  }
+  function addWoz() {
+    const yr = Number($('#mg-woz-new-year').value);
+    const v = parseAmount($('#mg-woz-new-val').value);
+    if (!(yr > 1990 && yr < 2200) || !(v > 0)) { toast('Vul een jaar en een WOZ-waarde in'); return; }
+    saveWoz({ ...H.wozValuesOf(mgData()), [yr]: v });
+  }
+  function saveWoz(values, growth) {
+    const { woz, wozYear, ...rest } = mgData();
+    const next = { ...rest, wozValues: values };
+    if (growth != null) next.wozGrowth = growth;
+    dispatch('config', { settings: { mortgage: next } });
+    toast('WOZ-waarde opgeslagen (voor jullie allebei)');
+    render();
   }
 
   function drawMortgage() {
@@ -1635,8 +1707,9 @@
         <p><b>Fiscaal voordeel</b> = (betaalde rente${y.m.costs ? ' + aftrekbare kosten in het eerste jaar' : ''} − eigenwoningforfait) × aftrektarief, volgens de verdeling en schijven bij de rekentool hieronder. Negatief betekent: het forfait is hoger dan de rente, dan betalen jullie per saldo belasting.</p>
         <p><b>Maandlast netto</b> = bruto maandlast − fiscaal voordeel per maand.${y.years[0].months < 12 ? ` In ${y.years[0].year} telt ook de rente over de gebroken periode (${eur(y.broken)}, passeren tot ${fmtDate(y.first)}) mee in de rente.` : ''}</p>
         ${y.m.fixedUntil < y.m.end ? `<p>Na ${fmtDate(y.m.fixedUntil, true)} is gerekend met ${fmtPct(y.m.rateAfter)} rente${y.m.rateAfter === y.m.rate ? ' (dezelfde rente; de echte rente is dan nog niet bekend)' : ''}.</p>` : ''}
-        ${anyAssumed ? `<p>* Voor jaren na ${lastKnown} zijn de tarieven van ${lastKnown} gebruikt en een WOZ-stijging van ${fmtPct(Number(y.m.wozGrowth) || 0, 1)} per jaar.</p>` : ''}
-        ${!(y.m.woz > 0) ? '<p class="warn">Vul de WOZ-waarde in bij de gegevens hieronder; zonder WOZ-waarde is het eigenwoningforfait € 0 en valt het fiscaal voordeel te hoog uit.</p>' : ''}
+        ${anyAssumed ? `<p>* Voor jaren na ${lastKnown} zijn de tarieven van ${lastKnown} gebruikt.</p>` : ''}
+        <p>Voor jaren zonder ingevulde WOZ-waarde is de laatst bekende waarde gebruikt${Number(y.m.wozGrowth) ? `, met ${fmtPct(Number(y.m.wozGrowth), 1)} stijging per jaar` : ''}.</p>
+        ${!Object.keys(H.wozValuesOf(y.m)).length ? '<p class="warn">Vul de WOZ-waarde in bij het blok WOZ-waarde; zonder WOZ-waarde is het eigenwoningforfait € 0 en valt het fiscaal voordeel te hoog uit.</p>' : ''}
       </div>`;
   }
 
@@ -1677,7 +1750,7 @@
       <table class="proj-table mg-fill">
         <thead><tr><th>Vraag</th>${p.partners.map((x) => `<th class="r">${esc(x.name)}</th>`).join('')}${p.partners.length > 1 ? '<th class="r">Samen</th>' : ''}</tr></thead>
         <tbody>
-          <tr><td>WOZ-waarde van de woning<div class="hint">WOZ-beschikking ${yr} (waarde op 1 januari ${yr - 1}); nog niet binnen? Neem die van ${yr - 1}.</div></td>${p.partners.map(() => `<td class="r num">${row.woz > 0 ? eur0(row.woz) : '—'}</td>`).join('')}${p.partners.length > 1 ? '<td></td>' : ''}</tr>
+          <tr><td>WOZ-waarde van de woning<div class="hint">${row.wozExact ? `WOZ-beschikking ${yr} (waarde op 1 januari ${yr - 1}).` : row.wozFrom ? `Waarde op 1 januari ${yr - 1} nog niet ingevuld: geschat vanuit 1 januari ${row.wozFrom}. Pas aan zodra de WOZ-beschikking ${yr} binnen is.` : 'Nog geen WOZ-waarde ingevuld.'}</div></td>${p.partners.map(() => `<td class="r num">${row.woz > 0 ? eur0(row.woz) : '—'}</td>`).join('')}${p.partners.length > 1 ? '<td></td>' : ''}</tr>
           <tr><td>Periode eigen woning</td>${p.partners.map(() => `<td class="r">${isStart ? `${fmtDate(nm.start)} – 31 dec` : 'hele jaar'}</td>`).join('')}${p.partners.length > 1 ? '<td></td>' : ''}</tr>
           <tr><td><b>Betaalde hypotheekrente in ${yr}</b><div class="hint">Ieder vult het eigen deel in.${isStart && row.costs ? ` Incl. ${eur0(row.costs)} aftrekbare kosten bij het afsluiten.` : ''}</div></td>${p.partners.map((x) => `<td class="r num"><b>${eur0(x.interest)}</b></td>`).join('')}${p.partners.length > 1 ? `<td class="r num">${eur0(row.deductible)}</td>` : ''}</tr>
           <tr><td>Eigenwoningforfait<div class="hint">Berekent de Belastingdienst zelf (${fmtPct(tx.ewf)} van de WOZ-waarde); ter controle.</div></td>${p.partners.map((x) => `<td class="r num">${eur0(x.forfait)}</td>`).join('')}${p.partners.length > 1 ? `<td class="r num">${eur0(row.forfait)}</td>` : ''}</tr>
@@ -1715,13 +1788,11 @@
             <div class="field"><label for="mg-fixed">Rente vast tot</label><input class="input" id="mg-fixed" type="date"></div>
             <div class="field"><label for="mg-rate-after">Rente daarna (aanname)</label><div class="pct-input"><input class="input num" id="mg-rate-after" inputmode="decimal" placeholder="zelfde"><span>%</span></div></div>
             <div class="field"><label for="mg-costs">Aftrekbare kosten bij afsluiten</label><div class="money"><input class="input num" id="mg-costs" inputmode="decimal" placeholder="0"></div><div class="hint">Advies, taxatie, hypotheekakte, NHG-provisie; alleen in het jaar van passeren.</div></div>
-            <div class="field"><label for="mg-woz">WOZ-waarde</label><div class="money"><input class="input num" id="mg-woz" inputmode="decimal"></div></div>
-            <div class="field"><label for="mg-woz-year">Waarde op 1 januari van</label><input class="input num" id="mg-woz-year" inputmode="numeric"><div class="hint" id="mg-woz-year-hint">De peildatum op de WOZ-beschikking.</div></div>
-            <div class="field"><label for="mg-woz-growth">WOZ-stijging per jaar (aanname)</label><div class="pct-input"><input class="input num" id="mg-woz-growth" inputmode="decimal" placeholder="0"><span>%</span></div></div>
           </div>
+          <p class="hint">De WOZ-waarde pas je aan in het blok <b>WOZ-waarde</b> bovenaan, nadat de lening is opgeslagen.</p>
           <div class="mg-form-foot"><button class="btn btn-primary" id="mg-save">Opslaan</button><span class="hint" id="mg-form-msg"></span></div>
         </details>`;
-      host.addEventListener('input', () => { mgUi.dirty = true; $('#mg-form-msg').textContent = 'Nog niet opgeslagen'; mgWozHint(); });
+      host.addEventListener('input', () => { mgUi.dirty = true; $('#mg-form-msg').textContent = 'Nog niet opgeslagen'; });
       $('#mg-save').addEventListener('click', saveMortgage);
     }
     $('#mg-form-sub').textContent = m ? `${eur0(m.amount)} · ${fmtPct(m.rate)} · ${fmtDate(m.start, true)} – ${fmtDate(m.end, true)}` : 'nog niet ingevuld';
@@ -1735,23 +1806,10 @@
     $('#mg-fixed').value = v.fixedUntil || '';
     $('#mg-rate-after').value = v.rateAfter != null && v.rateAfter !== v.rate ? pctIn(v.rateAfter) : '';
     $('#mg-costs').value = v.costs ? String(v.costs).replace('.', ',') : '';
-    $('#mg-woz').value = v.woz ? String(v.woz).replace('.', ',') : '';
-    // opgeslagen als belastingjaar; de peildatum (1 januari) ligt een jaar eerder
-    $('#mg-woz-year').value = (v.wozYear || today().getFullYear()) - 1;
-    mgWozHint();
-    $('#mg-woz-growth').value = v.wozGrowth ? pctIn(v.wozGrowth) : '';
-  }
-
-  /** Uitleg onder de peildatum: voor welk belastingjaar die WOZ-waarde geldt */
-  function mgWozHint() {
-    const y = Number($('#mg-woz-year').value);
-    $('#mg-woz-year-hint').textContent = y > 1990 && y < 2200
-      ? `Peildatum op de WOZ-beschikking; telt voor belastingjaar ${y + 1}.`
-      : 'De peildatum op de WOZ-beschikking.';
   }
 
   function saveMortgage() {
-    const old = mgData() || {};
+    const { woz, wozYear, ...old } = mgData() || {};
     const val = (id) => $(id).value.trim();
     const next = {
       ...old,
@@ -1763,9 +1821,7 @@
       fixedUntil: val('#mg-fixed') || val('#mg-end'),
       rateAfter: val('#mg-rate-after') === '' ? null : parsePct(val('#mg-rate-after')),
       costs: parseAmount(val('#mg-costs')),
-      woz: parseAmount(val('#mg-woz')),
-      wozYear: (Number(val('#mg-woz-year')) || today().getFullYear() - 1) + 1,
-      wozGrowth: parsePct(val('#mg-woz-growth')) || 0,
+      wozValues: H.wozValuesOf(mgData() || {}),
     };
     const chk = H.normalize(next);
     if (!chk.ok) { $('#mg-form-msg').innerHTML = `<span class="err">${esc(chk.errors.join(' '))}</span>`; return; }

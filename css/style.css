@@ -769,6 +769,16 @@ body[data-page="hypotheek"] .wrap > .card { margin-bottom: 16px; }
 .mg-form .pct-input .input { max-width: none; }
 .mg-form-foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .mg-form-foot .err { color: var(--critical-ink); }
+.mg-woz-table td { vertical-align: middle; }
+.mg-woz-in { display: inline-block; width: 150px; }
+.mg-woz-in .input { text-align: right; padding-top: 6px; padding-bottom: 6px; }
+.mg-woz-new { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 12px; margin-top: 14px; }
+.mg-woz-new .field { margin-bottom: 10px; }
+.mg-woz-new #mg-woz-new-year { width: 110px; }
+.mg-woz-new .money { width: 170px; }
+.mg-woz-new .btn { margin-bottom: 10px; }
+.mg-woz-growth { font-size: 13px; color: var(--text-secondary); margin: 2px 0 8px; }
+.mg-woz-growth .input.tiny { width: 56px; }
 @media (max-width: 800px) {
   .mg-tool-ctl { grid-template-columns: 1fr 1fr; }
   .mg-form { grid-template-columns: 1fr 1fr; }
